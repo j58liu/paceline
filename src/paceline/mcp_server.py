@@ -58,7 +58,11 @@ def update_state(
 ) -> dict:
     """Save what changed. Leave out anything that hasn't changed."""
     changes = {"goal": goal, "plan": plan, "decisions": decisions, "ruled_out": ruled_out, "open_problems": open_problems, "next_step": next_step}
-    return answer(lambda store, found: {"saved": store.save_state(found["id"], changes, "agent")}, project)
+    def work(store, found):
+        if store.paused(found["id"]):
+            raise core.Problem("Nothing was saved, because the person paused recording for this project.", "Carry on without saving until they turn it on again.")
+        return {"saved": store.save_state(found["id"], changes, "agent")}
+    return answer(work, project)
 
 
 @server.tool()

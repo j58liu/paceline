@@ -145,7 +145,7 @@ def signed_in(folder):
         return done.returncode == 0
 
 
-def create(packet, root, folder) -> dict:
+def create(packet, root, folder, started) -> dict:
     """Write a new session file in Claude Code's own format. Existing sessions are never touched."""
     name = slug(root)
     if len(name) > 200:
@@ -177,6 +177,7 @@ def create(packet, root, folder) -> dict:
             add("user", turn["text"])
     path = Path(folder) / "projects" / name / f"{session}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
+    started(session, str(path))
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return {"native_id": session, "path": str(path), "arguments": ["--resume", session], "warnings": []}

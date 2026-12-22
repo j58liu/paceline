@@ -177,14 +177,15 @@ def apply(store: Store, change: dict) -> bool:
     if change["kind"] == "mcp":
         return _mcp(adapter, change["folder"], True)
     path, key = Path(change["path"]), f"setup:{change['path']}"
-    before = _read(path)
-    existed = path.exists()
-    earlier = store.get_meta(key)
-    # On a second run the file already holds our hooks, so the first backup is the one worth keeping.
-    if existed and not (earlier and _backup(path).exists()):
+    before, existed, earlier = _read(path), path.exists(), store.get_meta(key)
+    # Nobody else changed the file since our last setup, so the first backup still shows what was there.
+    untouched = existed and bool(earlier) and _digest(path) == earlier["wrote"]
+    clean = without_hooks(change["harness"], before) == before
+    if existed and not untouched:
         shutil.copy2(path, _backup(path))
     _write(path, (json.dumps(with_hooks(change["harness"], before), indent=2, ensure_ascii=False) + "\n").encode())
-    store.set_meta(key, {"existed": earlier["existed"] if earlier else existed, "wrote": _digest(path)})
+    # Without "wrote", uninstall takes out only our hooks and keeps the rest. Restoring the backup would undo other people's edits.
+    store.set_meta(key, {"existed": earlier["existed"] if untouched else existed, "wrote": _digest(path) if untouched or clean else ""})
     return True
 
 

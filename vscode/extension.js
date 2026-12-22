@@ -31,7 +31,7 @@ function call(name, params = {}) {
   return new Promise((resolve) => {
     const exe = program(), project = params.project || folder();
     if (!exe) return resolve({ error: "Paceline isn't installed.", fix: `Run \`${INSTALL}\` in a terminal, then \`paceline setup\`.`, missing: true });
-    const child = execFile(exe, ["call"], { cwd: project || os.homedir(), timeout: 120000, maxBuffer: 64 * 1024 * 1024 }, (error, out) => {
+    const child = execFile(exe, ["call"], { cwd: project || os.homedir(), timeout: name === "enable" ? 900000 : 120000, maxBuffer: 64 * 1024 * 1024 }, (error, out) => {
       try { resolve(JSON.parse(out)); } catch { resolve({ error: "Paceline didn't respond.", fix: "Try again, or run `paceline status` in a terminal to see why." }); }
     });
     child.stdin.on("error", () => {});
@@ -85,23 +85,23 @@ async function showPanel() {
 }
 
 /** Hand the switch to the panel, so confirmation, progress and errors look the same wherever it starts. */
-async function inPanel(command, target) {
+async function inPanel(command, target, project) {
   const fresh = !view;
   await showPanel();
   for (let i = 0; i < 50 && !view; i++) await new Promise((r) => setTimeout(r, 100));
   if (fresh) await new Promise((r) => setTimeout(r, 1500)); // let a panel that just opened finish loading
-  if (view) view.webview.postMessage({ command, target: target.id, title: target.title });
+  if (view) view.webview.postMessage({ command, target: target.id, title: target.title, project });
 }
 
 async function pickAgent() {
   const project = folder();
   if (!project) return vscode.window.showInformationMessage("Open a project folder to use Paceline.");
-  const reply = await call("targets");
+  const reply = await call("targets", { project });
   if (reply.error) return showPanel();
   const picked = await vscode.window.showQuickPick(
     reply.targets.map((t) => ({ label: t.title, description: t.ready ? (t.limited ? "at its usage limit" : "ready") : t.problem, detail: t.ready ? undefined : t.fix.replace(/`/g, ""), target: t })),
     { title: "Continue in", placeHolder: "Choose an agent. It gets everything saved so far." });
-  if (picked && picked.target.ready) inPanel("switch", picked.target);
+  if (picked && picked.target.ready) inPanel("switch", picked.target, project);
 }
 
 // --- status bar and usage limits
@@ -109,7 +109,9 @@ async function pickAgent() {
 async function poll() {
   const project = folder();
   if (!project || !program()) return bar.hide();
-  const s = await call("status", { editor: true });
+  // Telling Paceline that someone is looking at this project stops it from also showing a desktop notification.
+  const editor = vscode.window.state.focused;
+  const s = await call("status", { project, editor });
   if (s.error) return bar.hide();
   const limit = s.enabled && !s.paused && s.limited && s.limits[0];
   const [icon, words] = !s.enabled ? ["circle-outline", "Not recording"] : s.paused ? ["debug-pause", "Paused"] : limit ? ["warning", "Limit reached"] : ["record", "Recording"];
@@ -117,19 +119,19 @@ async function poll() {
   bar.tooltip = `${words}. Select to open Paceline.`;
   bar.accessibilityInformation = { label: `Paceline: ${words}` };
   bar.show();
-  if (limit) announce(limit);
+  if (limit && editor) announce(limit, s.root);
 }
 
-async function announce(limit) {
+async function announce(limit, project) {
   const mark = `${limit.profile_id}:${limit.resets_at || Math.floor(limit.ts)}`, seen = context.globalState.get("announced", []);
   if (seen.includes(mark)) return;
   await context.globalState.update("announced", [...seen, mark].slice(-20));
-  const { targets = [] } = await call("targets");
+  const { targets = [] } = await call("targets", { project });
   const ready = targets.filter((t) => t.ready && !t.limited).slice(0, 2);
   const words = ready.map((t) => `Continue in ${t.title}`);
   const chosen = await vscode.window.showWarningMessage(`${NAMES[limit.harness]} reached its usage limit. Your context is saved.`, ...words, "Show Paceline");
   if (chosen === "Show Paceline") showPanel();
-  else if (chosen) inPanel("switch", ready[words.indexOf(chosen)]);
+  else if (chosen) inPanel("switch", ready[words.indexOf(chosen)], project);
 }
 
 function activate(c) {
@@ -141,6 +143,7 @@ function activate(c) {
   c.subscriptions.push(bar, { dispose: () => clearInterval(timer) },
     vscode.window.registerWebviewViewProvider("paceline.panel", provider, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand("paceline.open", showPanel), vscode.commands.registerCommand("paceline.switch", pickAgent),
+    vscode.window.onDidChangeWindowState((s) => { if (s.focused) poll(); }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => { if (view) load(view); poll(); }));
   poll();
   return { call, poll, state: () => ({ bar: bar.text, hasView: !!view }) }; // used by the tests

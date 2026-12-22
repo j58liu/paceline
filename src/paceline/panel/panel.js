@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const editor = typeof acquireVsCodeApi === "function" ? acquireVsCodeApi() : null;
 const waiting = new Map();
 let nextId = 0, project = null, status = null, targets = [], targetsKey = "", busy = null;
+let asked = 0, answered = 0, acting = 0, ticks = 0, lostTouch = false;
 
 function send(name, params) {
   if (!editor) return window.pywebview.api.call(name, params);
@@ -22,9 +23,7 @@ async function call(name, params = {}) {
 if (editor) {
   window.addEventListener("message", ({ data }) => {
     if (data.reply) { waiting.get(data.reply)?.(data.result); waiting.delete(data.reply); }
-    if (data.command === "refresh") refresh(true);
-    if (data.command === "switch") start(data.target, data.title);
-    if (data.command === "preview") preview(data.target);
+    if (data.command === "switch") start(data.target, data.title, { project: data.project });
   });
 }
 
@@ -50,6 +49,7 @@ function ago(ts) {
 }
 function say(message) { $("live").textContent = message; }
 function problem(e, note = false) {
+  lostTouch = false;
   $("problem").classList.toggle("note", note);
   text("problem-text", e.error || "Paceline didn't respond.");
   $("problem-fix").replaceChildren(...withCode(e.fix || "Try again in a moment."));
@@ -130,24 +130,37 @@ function drawTargets() {
   text("targets-note", !status.source ? "Nothing to carry over yet. Work with your agent as usual, then come back." : targets.length ? "" : "No other agent is available.");
 }
 
-// --- actions
+// --- actions. Each one names the project it was started for, because the one on screen can change while a question is open.
 
 async function refresh(full = false) {
+  const mine = ++asked;
   try {
-    const before = status;
-    status = await call("status", { editor: !!editor });
+    const now = await call("status"), before = status;
+    answered = Math.max(answered, mine);
+    if (mine !== asked) return; // a newer request, perhaps for another project, is on its way
+    status = now;
     draw();
+    if (lostTouch) { lostTouch = false; show("problem", false); }
     const changed = !before || before.root !== status.root || before.source !== status.source || before.limited !== status.limited || before.limits.length !== status.limits.length;
-    if (status.enabled && (full || changed)) await loadTargets();
-  } catch (e) { problem(e); }
+    // Someone may be signing in to an agent right now, as the panel told them to. Checking runs a command, so not every time.
+    const fixing = targets.some((t) => !t.ready) && ++ticks % 8 === 0;
+    if (status.enabled && (full || changed || fixing)) await loadTargets();
+  } catch (e) {
+    answered = Math.max(answered, mine);
+    problem(e);
+    lostTouch = true;
+  }
 }
 async function loadTargets() {
-  if (status.source) targets = (await call("targets")).targets; else targets = [];
+  const root = status.root, found = status.source ? (await call("targets", { project: root })).targets : [];
+  if (status.root !== root) return;
+  targets = found;
   drawTargets();
 }
 
 async function start(target, title, extra = {}) {
   const mine = (busy = {});
+  extra = { ...extra, project: extra.project || status?.root };
   text("busy-text", `Moving your work to ${title}…`);
   if (!$("busy").open) $("busy").showModal();
   try {
@@ -171,8 +184,9 @@ async function start(target, title, extra = {}) {
 }
 
 async function preview(target) {
+  const root = status.root;
   try {
-    const p = await call("preview", { target });
+    const p = await call("preview", { target, project: root });
     text("preview-title", `From ${p.source} to ${p.title}`);
     show("preview-account", !!p.account_change);
     text("preview-account", p.account_change);
@@ -185,7 +199,7 @@ async function preview(target) {
     text("preview-text", p.text);
     text("preview-go", `Continue in ${p.title}`);
     $("preview-go").onclick = () => {
-      const goal = $("edit-goal").value.trim(), next = $("edit-next").value.trim(), extra = { confirmed: !!p.account_change };
+      const goal = $("edit-goal").value.trim(), next = $("edit-next").value.trim(), extra = { project: root, confirmed: !!p.account_change };
       if (goal !== p.state.goal) extra.goal = goal;
       if (next !== p.state.next_step) extra.next_step = next;
       $("preview").close();
@@ -195,28 +209,41 @@ async function preview(target) {
   } catch (e) { problem(e); }
 }
 
-async function act(button, work) {
+async function act(button, work, words = button.textContent) {
+  const before = button.textContent;
+  acting++;
   button.disabled = true;
+  button.textContent = words;
   try { await work(); } catch (e) { problem(e); }
   button.disabled = false;
+  button.textContent = before;
+  acting--;
   await refresh(true);
 }
 
 $("problem-close").onclick = () => show("problem", false);
 $("busy-cancel").onclick = () => { busy = null; $("busy").close(); say("Cancelled. Nothing was opened."); };
 $("busy").addEventListener("cancel", () => { busy = null; say("Cancelled. Nothing was opened."); });
-$("enable").onclick = () => act($("enable"), async () => { const r = await call("enable"); project = r.root; say("Now recording"); });
+$("enable").onclick = () => act($("enable"), async () => {
+  say("Importing earlier sessions");
+  const r = await call("enable", { project: status.root });
+  if (!editor) project = r.root; // in an editor, the panel follows the folder being worked in
+  say("Now recording");
+}, "Importing earlier sessions…");
 $("choose").onclick = async () => { const folder = await send("choose", {}); if (folder) { project = folder; refresh(true); } };
 $("projects").onchange = () => { project = $("projects").value; refresh(true); };
-$("pause").onclick = () => act($("pause"), () => call("pause", { on: !status.paused }));
+$("pause").onclick = () => { const { root, paused } = status; act($("pause"), () => call("pause", { project: root, on: !paused })); };
 $("remove").onclick = async () => {
-  if (await ask("Delete this project's data?", `This permanently deletes what Paceline saved for ${status.root}. Your code and your agents' own sessions are not touched.`, "Delete"))
-    act($("remove"), () => call("remove"));
+  const { root } = status;
+  if (await ask("Delete this project's data?", `This permanently deletes what Paceline saved for ${root}. Your code and your agents' own sessions are not touched.`, "Delete"))
+    act($("remove"), () => call("remove", { project: root }));
 };
 
 function begin() {
   refresh(true);
-  setInterval(() => { if (!document.hidden && !busy) refresh(); }, 4000);
+  const free = () => !busy && !acting && answered === asked;
+  setInterval(() => { if (!document.hidden && free()) refresh(); }, 4000);
+  window.addEventListener("focus", () => { if (free()) refresh(true); }); // back from a terminal, perhaps after signing in
   setInterval(() => status && text("saved", status.enabled ? ago(status.saved) : ""), 1000);
 }
 if (editor || window.pywebview?.api) begin(); else window.addEventListener("pywebviewready", begin);

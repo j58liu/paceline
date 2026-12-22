@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from paceline import actions, core, hooks, issues, packet, setup, watch
-from paceline.adapters import ADAPTERS, claude, codex
+from paceline.adapters import claude, codex
 from paceline.redact import redact, redact_all
 from paceline.store import Store, home
 
@@ -90,6 +90,16 @@ class Redaction(unittest.TestCase):
                     self.assertNotIn(secret, out)
                 self.assertEqual(redact(out), out, "redacting twice must change nothing")
 
+    def test_secrets_inside_json_text_are_removed(self):
+        key, basic = "sk-ant-" + "api03-" + "Ab1" * 12, "dXNlcjpwYXNzd29yZA=="
+        text = json.dumps({"content": f"keys:\n{key}\n{'ghp_' + 'a1' * 15}\tAKIA{'A1' * 8}\nAuthorization: Basic {basic}\n"})
+        for level in (text, json.dumps(text), text.replace("\\n", "\\u000a")):
+            for secret in (key, "ghp_a1", "AKIAA1", basic):
+                self.assertNotIn(secret, redact(level))
+        self.assertNotIn("def12345", redact(json.dumps({"password": "abc'def12345"})))
+        for level in (json.dumps({"password": 'abc"def12345'}), json.dumps(json.dumps({"password": 'abc"def12345'}))):
+            self.assertNotIn("def12345", redact(level))
+
     def test_ordinary_code_is_kept(self):
         for text in ("token = get_token()", "max_tokens: 40960000", "def reset_password(user):", "The secret is to keep it simple.",
                      "https://example.com/a:b@c", "tokens = tokenizer.encode(text)", "const token = response.data.token2;"):
@@ -167,6 +177,34 @@ class Capture(Case):
         watch.catch_up(self.store, project)
         self.assertEqual(self.events(), ["one", "two"])
 
+    def test_half_an_emoji_does_not_stop_recording(self):
+        self.claude_file(("user", "one"), ("assistant", [{"type": "text", "text": "cut \ud83d"}]), ("user", "after"))
+        core.enable(self.store, self.root)
+        self.assertEqual(self.events(), ["one", "cut ?", "after"])
+
+    def test_one_failing_project_does_not_stop_the_others(self):
+        for name in ("bad", "good"):
+            (self.home / name).mkdir()
+            self.store.enable(self.home / name)
+        seen, real = [], watch.catch_up
+
+        def odd(store, project, *args, **kw):
+            seen.append(os.path.basename(project["root"]))
+            if seen[-1] == "bad":
+                raise ValueError("odd")
+            return real(store, project, *args, **kw)
+        with mock.patch.object(watch, "catch_up", odd):
+            watch.loop(interval=0.001, idle_exit=0.3)
+        self.assertGreater(seen.count("good"), 12)
+        self.assertEqual(len([i for i in issues.read() if i["area"] == "watcher"]), 1)
+
+    def test_only_one_process_imports_at_a_time(self):
+        self.claude_file(("user", "go"))
+        project = self.store.enable(self.root)
+        with watch.lock(f"project-{project['id']}"):
+            self.assertEqual(watch.catch_up(self.store, project), [])
+        self.assertEqual(len(watch.catch_up(self.store, project)), 1)
+
     def test_rewritten_file_adds_no_duplicates(self):
         path = self.claude_file(("user", "one"), ("user", "two"), ("user", "three"))
         core.enable(self.store, self.root)
@@ -235,6 +273,21 @@ class Limits(Case):
         core.enable(self.store, self.root)
         self.assertEqual(watch.active_limits(self.store)[0]["resets_at"], self.now + 60)
 
+    def test_a_reset_time_is_kept_when_a_later_record_has_none(self):
+        at = self.now + 3 * 86400
+        used = {"type": "token_count", "rate_limits": {"rate_limit_reached_type": "secondary", "secondary": {"used_percent": 100.0, "resets_at": at}}}
+        self.now -= 7200
+        self.codex_file(message("user", "go"), ("event_msg", used), ("event_msg", {"type": "error", "codex_error_info": "usage_limit_exceeded", "message": "limit"}))
+        core.enable(self.store, self.root)
+        self.assertEqual([x["resets_at"] for x in watch.active_limits(self.store)], [at])
+
+    def test_announced_even_if_another_process_read_it_first(self):
+        self.claude_file(("user", "go"), self.limit(resetsAt=self.now + 900))
+        core.enable(self.store, self.root)
+        core.status(self.store, self.root)
+        watch.announce_limits(self.store)
+        self.assertEqual(watch.notify.call_count, 1)
+
     def test_notified_once(self):
         self.claude_file(("user", "go"))
         core.enable(self.store, self.root)
@@ -242,7 +295,8 @@ class Limits(Case):
         self.now = time.time()
         for _ in range(2):
             self.claude_file(self.limit(resetsAt=int(self.now) + 900))
-            watch.announce_limits(self.store, watch.catch_up(self.store, project))
+            watch.catch_up(self.store, project)
+            watch.announce_limits(self.store)
         self.assertEqual(watch.notify.call_count, 1)
         self.assertIn("Claude Code reached its limit", watch.notify.call_args[0][0])
 
@@ -328,6 +382,12 @@ class State(Case):
         self.assertIn("offset=21000", chosen["more"])
         self.assertIn("isn't recording", replies[4]["error"])
 
+    def test_nothing_is_saved_while_paused(self):
+        from paceline import mcp_server
+        self.store.set_paused(self.project["id"], True)
+        self.assertIn("paused", mcp_server.update_state(str(self.root), goal="typed while paused")["error"])
+        self.assertEqual(self.store.state(self.project["id"])[0]["goal"], "")
+
 
 class Switch(Case):
     def setUp(self):
@@ -382,6 +442,26 @@ class Switch(Case):
         self.assertEqual(path.parent.name, claude.slug(str(self.root)))
         return path
 
+    def test_codex_is_started_without_gaining_trust(self):
+        self.record(("user", "count herons"), *self.tool(1))
+        calls, saved = {}, self.home / "rollout.jsonl"
+        saved.write_text("{}")
+
+        class Server:
+            __init__ = lambda *_: None
+            __enter__ = lambda self: self
+            __exit__ = lambda *_: None
+
+            def call(self, method, params):
+                calls[method] = params
+                return {"thread": {"id": "t", "path": str(saved)}, "model": "m", "data": [{"model": "m"}]}
+        with mock.patch.object(codex, "AppServer", Server):
+            made = codex.create(packet.build(self.store, self.project, "codex"), str(self.root), str(self.home), lambda *found: calls.update(started=found))
+        self.assertEqual(calls["started"], ("t", str(saved)))
+        self.assertEqual(calls["thread/start"], {"cwd": str(self.root), "sandbox": "read-only"})
+        self.assertEqual([i["type"] for i in calls["thread/inject_items"]["items"]], ["message", "message", "function_call", "function_call_output"])
+        self.assertEqual((made["arguments"], made["warnings"]), (["resume", "t"], []))
+
     def test_carried_history_is_not_recorded_twice(self):
         path = self.test_claude_session_file()
         self.now = time.time() + 100
@@ -411,6 +491,41 @@ class Switch(Case):
         watch.catch_up(self.store, self.project)
         fresh = self.store.one("SELECT * FROM sessions WHERE harness = 'codex'")
         self.assertIsNotNone(fresh["parent_id"], "the fresh session is linked to the one it continues")
+
+    def test_an_abandoned_codex_thread_does_not_replace_the_story(self):
+        self.record(("user", "count herons"))
+
+        def half(packet, root, folder, started):
+            path = self.codex_file(message("user", "count herons"), name="abandoned")
+            started("abandoned", str(path))
+            raise core.Unsupported("refused")
+        with mock.patch.object(codex, "create", half):
+            made = core.prepare(self.store, self.project, "codex")
+        with mock.patch.object(core, "_foreground", return_value=0):
+            core.open_switch(self.store, made["switch"])
+        watch.catch_up(self.store, self.project)  # finds the abandoned file first
+        self.now = time.time() + 100
+        self.codex_file(message("user", "Read the packet"), message("assistant", "ready"), name="fresh")
+        watch.catch_up(self.store, self.project)
+        p = packet.build(self.store, self.project, "claude")
+        self.assertEqual([t["text"] for t in p.turns], ["count herons", "Read the packet", "ready"])
+
+    def test_history_being_copied_is_never_recorded(self):
+        self.record(("user", "count herons"), ("assistant", [{"type": "text", "text": "4182"}]))
+
+        def slow(packet, root, folder, started):
+            self.now = time.time() + 99
+            path = self.codex_file(name="copy")
+            started("copy", str(path))
+            self.codex_file(message("user", "count herons"), message("assistant", "4182"), name="copy")
+            watch.catch_up(self.store, self.project)
+            return {"native_id": "copy", "path": str(path), "arguments": [], "warnings": []}
+        with mock.patch.object(codex, "create", slow):
+            core.prepare(self.store, self.project, "codex")
+        self.now = time.time() + 200
+        self.codex_file(message("user", "continue"), name="copy")
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(self.events(), ["count herons", "4182", "continue"])
 
     def test_native_session_that_fails_to_open_falls_back(self):
         path = self.test_claude_session_file()
@@ -536,6 +651,21 @@ class Profiles(Case):
         self.assertTrue(core.prepare(self.store, project, "claude", confirmed=True)["native"])
         self.assertEqual(len(list((self.home / ".claude").rglob("*.jsonl"))), 1)
 
+    def test_agreement_is_needed_for_work_not_read_yet(self):
+        self.claude_file(("user", "at home"), name="h")
+        core.enable(self.store, self.root)
+        project = self.store.project_for(self.root)
+        self.claude_file(("user", "secret work"), folder=self.work, name="w")
+        with self.assertRaises(core.NeedsConfirmation):
+            core.prepare(self.store, project, "antigravity")
+
+    def test_agreement_is_needed_after_the_profile_is_removed(self):
+        self.claude_file(("user", "secret work"), folder=self.work)
+        core.enable(self.store, self.root)
+        core.remove_profile(self.store, "claude:work")
+        with self.assertRaises(core.NeedsConfirmation):
+            core.prepare(self.store, self.store.project_for(self.root), "codex")
+
     def test_environment_is_set_only_for_extra_folders(self):
         from paceline.adapters import environment
         with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/elsewhere", "CLAUDECODE": "1"}):
@@ -589,6 +719,42 @@ class Setup(Case):
         setup.uninstall(self.store)
         self.assertEqual(json.loads(self.settings.read_text()), {"theme": "light"})
 
+    def test_edits_survive_a_second_setup_then_uninstall(self):
+        for original in ('{"theme":"dark"}', None):
+            with self.subTest(original=original):
+                self.settings.write_text(original) if original else self.settings.unlink()
+                self.install()
+                data = json.loads(self.settings.read_text())
+                data["permissions"] = {"allow": ["Bash(ls)"]}
+                data["hooks"]["SessionStart"].append({"hooks": [{"type": "command", "command": "other tool"}]})
+                self.settings.write_text(json.dumps(data))
+                with mock.patch.object(setup, "command", return_value=["/new/paceline"]):
+                    self.install()
+                    self.install()
+                setup.uninstall(self.store)
+                left = json.loads(self.settings.read_text())
+                self.assertEqual(left["permissions"], {"allow": ["Bash(ls)"]})
+                self.assertEqual(left["hooks"], {"SessionStart": [{"hooks": [{"type": "command", "command": "other tool"}]}]})
+                self.assertEqual("theme" in left, bool(original))
+
+    def test_a_new_path_alone_still_restores_exactly(self):
+        original = '{"theme":  "dark"}'
+        self.settings.write_text(original)
+        self.install()
+        with mock.patch.object(setup, "command", return_value=["/new/paceline"]):
+            self.install()
+        setup.uninstall(self.store)
+        self.assertEqual(self.settings.read_text(), original)
+
+    def test_uninstall_after_losing_the_store_leaves_no_hooks(self):
+        self.settings.write_text('{"theme":"dark"}')
+        self.install()
+        self.store.db.execute("DELETE FROM meta")
+        with mock.patch.object(setup, "command", return_value=["/new/paceline"]):
+            self.install()
+        setup.uninstall(self.store)
+        self.assertEqual(json.loads(self.settings.read_text()), {"theme": "dark"})
+
     def test_invalid_config_is_left_alone(self):
         self.settings.write_text('{"theme": // comment\n "dark"}')
         with self.assertRaises(core.Problem):
@@ -635,7 +801,20 @@ class Panel(Case):
         self.call("status", editor=True)
         self.now = time.time()
         self.claude_file(Limits.limit(self, resetsAt=int(self.now) + 900))
-        watch.announce_limits(self.store, watch.catch_up(self.store, self.store.project_for(self.root)))
+        watch.catch_up(self.store, self.store.project_for(self.root))
+        watch.announce_limits(self.store)
+        self.assertEqual(watch.notify.call_count, 0)
+        project = self.store.project_for(self.root)
+        self.store.set_meta(f"editor_seen:{project['id']}", time.time() - 60)
+        watch.announce_limits(self.store)
+        self.assertEqual(watch.notify.call_count, 1, "the person left the editor before it could tell them")
+
+    def test_a_limit_shown_in_the_editor_is_not_repeated_on_the_desktop(self):
+        self.claude_file(("user", "go"), Limits.limit(self, resetsAt=self.now + 900))
+        self.call("enable")
+        self.call("status", editor=True)
+        self.store.set_meta(f"editor_seen:{self.store.project_for(self.root)['id']}", time.time() - 60)
+        watch.announce_limits(self.store)
         self.assertEqual(watch.notify.call_count, 0)
 
     def test_an_editor_on_another_project_does_not_silence_it(self):
@@ -647,7 +826,8 @@ class Panel(Case):
         self.call("status", project=str(other), editor=True)
         self.now = time.time()
         self.claude_file(Limits.limit(self, resetsAt=int(self.now) + 900))
-        watch.announce_limits(self.store, watch.catch_up(self.store, self.store.project_for(self.root)))
+        watch.catch_up(self.store, self.store.project_for(self.root))
+        watch.announce_limits(self.store)
         self.assertEqual(watch.notify.call_count, 1)
 
     def test_the_panel_warns_about_the_agent_in_use(self):

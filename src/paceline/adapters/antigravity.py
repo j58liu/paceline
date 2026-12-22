@@ -83,7 +83,7 @@ def is_limit(text) -> bool:
     return any(mark.lower() in str(text or "").lower() for mark in _LIMIT)
 
 
-def create(packet, root, folder) -> dict:
+def create(packet, root, folder, started) -> dict:
     raise Unsupported("Antigravity has no documented way to add history to a session.")
 
 

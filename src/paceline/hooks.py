@@ -53,7 +53,7 @@ def respond(store: Store, harness: str, data: dict) -> str:
         if session and event_name(data) == "Stop" and ADAPTERS["antigravity"].is_limit(data.get("error")):
             limit = Event(f"stop:{time.time()}", time.time(), "limit", str(data["error"]), {"resets_at": None})
             store.add_events(session["id"], [limit])
-            watch.announce_limits(store, [(session, limit)])
+            watch.announce_limits(store)
     event = event_name(data)
     if event == "SessionStart":
         return start(store, project)

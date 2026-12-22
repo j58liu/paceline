@@ -1,0 +1,128 @@
+// Runs the real panel and extension against small stand-ins for the page and for VS Code: node --test tests/panel.test.js
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm"), Module = require("node:module");
+const root = path.join(__dirname, "..");
+const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
+const EMPTY = { goal: "", next_step: "", plan: [], decisions: [], ruled_out: [], open_problems: [] };
+const status = (folder, more = {}) => ({ enabled: true, paused: false, limited: false, limits: [], root: folder, name: folder, projects: ["/A", "/B"], source: "Claude Code", state: EMPTY, saved: 1, events: 1, sessions: 1, ...more });
+const target = (ready) => ({ targets: [{ id: "codex", title: "Codex", ready, problem: "Codex isn't signed in.", fix: "Run `codex login`.", limited: false }] });
+
+function element() {
+  const listeners = {};
+  const e = {
+    textContent: "", hidden: false, dataset: {}, value: "", returnValue: "", open: false, disabled: false, kids: [],
+    classList: { toggle() {}, add() {} }, setAttribute() {}, append: (...k) => e.kids.push(...k), replaceChildren: (...k) => { e.kids = k; },
+    showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
+    close(value) { if (!e.open) return; e.open = false; if (value !== undefined) e.returnValue = value; (listeners.close || []).splice(0).forEach((f) => f()); },
+  };
+  return e;
+}
+const words = (n) => (typeof n === "string" ? n : n.textContent + n.kids.map(words).join(""));
+
+/** Start the panel as the window does. answer(name, params) stands in for Paceline. */
+async function panel(answer) {
+  const page = {}, calls = [], timers = [];
+  const api = { call: async (name, params) => { calls.push([name, params]); return answer(name, params); } };
+  const context = vm.createContext({
+    console, Map, setInterval: (f, ms) => timers.push([f, ms]), window: { pywebview: { api }, addEventListener() {} },
+    document: { hidden: false, getElementById: (id) => (page[id] ??= element()), createElement: () => element() },
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, "src/paceline/panel/panel.js"), "utf8"), context);
+  await wait();
+  const ticks = async (n) => { for (let i = 0; i < n; i++) { timers.filter((t) => t[1] === 4000).forEach((t) => t[0]()); await wait(1); } };
+  return { page, ticks, sent: (name) => calls.filter((c) => c[0] === name).map((c) => c[1]) };
+}
+
+test("the panel keeps refreshing after a switch", async () => {
+  const p = await panel((n) => (n === "status" ? status("/A") : n === "targets" ? target(true) : n === "switch" ? { switch: 1, root: "/A", title: "Codex", warnings: [] } : {}));
+  p.page.targets.kids[0].kids[0].onclick();
+  await wait();
+  assert.equal(p.sent("open").length, 1);
+  const before = p.sent("status").length;
+  await p.ticks(3);
+  assert.equal(p.sent("status").length, before + 3);
+});
+
+test("delete removes the project named in the question", async () => {
+  const p = await panel(async (n, a) => { if (n === "status") { if (a.project === "/B") await wait(50); return status(a.project || "/A"); } return { targets: [] }; });
+  p.page.projects.value = "/B";
+  p.page.projects.onchange(); // B's status isn't back yet, so A is still on screen
+  p.page.remove.onclick();
+  await wait();
+  assert.match(p.page["confirm-text"].textContent, /for \/A\./);
+  p.page.confirm.close("yes");
+  await wait(80);
+  assert.deepEqual(p.sent("remove").map((a) => a.project), ["/A"]);
+});
+
+test("an agent that was fixed becomes available", async () => {
+  let ready = false;
+  const p = await panel((n) => (n === "status" ? status("/A") : target(ready)));
+  assert.match(words(p.page.targets.kids[0]), /isn't signed in/);
+  ready = true;
+  await p.ticks(9);
+  assert.equal(words(p.page.targets.kids[0]), "CodexPreview", "two buttons, no problem");
+  const before = p.sent("targets").length;
+  await p.ticks(20);
+  assert.equal(p.sent("targets").length, before, "no more checks once everything is ready");
+});
+
+test("nothing else is asked for during a long import", async () => {
+  let done, on = false;
+  const p = await panel((n) => (n === "enable" ? new Promise((r) => { done = r; }) : n === "status" ? status("/A", { enabled: on, source: null }) : { targets: [] }));
+  const before = p.sent("status").length;
+  p.page.enable.onclick();
+  await p.ticks(15);
+  assert.equal(p.sent("status").length, before);
+  assert.match(p.page.enable.textContent, /Importing/);
+  on = true;
+  done({ root: "/A" });
+  await wait();
+  assert.equal(p.page.on.hidden, false);
+});
+
+test("a passing connection problem doesn't stay on screen", async () => {
+  let broken = true;
+  const p = await panel((n) => (n === "status" ? (broken ? { error: "No answer", fix: "" } : status("/A")) : { targets: [] }));
+  assert.equal(p.page.problem.hidden, false);
+  broken = false;
+  await p.ticks(1);
+  assert.equal(p.page.problem.hidden, true);
+});
+
+test("the extension reports a limit once, for the right project, and only while someone is looking", async () => {
+  const requests = [], shown = [], posted = [], polls = [];
+  let editor = "/A", focused = false, view;
+  const folder = (f) => ({ uri: { scheme: "file", fsPath: f } });
+  const reply = ({ name, params }) => (name === "status" ? status(params.project, { limited: true, limits: [{ harness: "claude", profile_id: 1, resets_at: 9, ts: 1 }] }) : name === "targets" ? target(true) : { html: "<p>" });
+  const code = {
+    workspace: { getConfiguration: () => ({ get: () => "/bin/paceline" }), workspaceFolders: [folder("/A"), folder("/B")], getWorkspaceFolder: () => folder(editor), onDidChangeWorkspaceFolders() {} },
+    window: {
+      state: { get focused() { return focused; } }, activeTextEditor: { document: { uri: {} } }, createStatusBarItem: () => ({ show() {}, hide() {} }), onDidChangeWindowState: (f) => polls.push(f),
+      registerWebviewViewProvider: (_, p) => { view = p; }, showWarningMessage: async (text) => { shown.push(text); editor = "/B"; return "Continue in Codex"; },
+    },
+    commands: { registerCommand() {}, executeCommand: async () => {} }, StatusBarAlignment: { Right: 1 },
+  };
+  const child_process = { execFile: (_, args, options, done) => ({ stdin: { on() {}, end: (text) => { const r = JSON.parse(text); requests.push(r); done(null, JSON.stringify(reply(r))); } } }) };
+  const load = Module._load, every = global.setInterval;
+  Module._load = (name, ...rest) => ({ vscode: code, child_process }[name] || load(name, ...rest));
+  global.setInterval = () => 0;
+  try {
+    const seen = {};
+    require(path.join(root, "vscode/extension.js")).activate({ subscriptions: [], globalState: { get: (k, or) => seen[k] ?? or, update: async (k, v) => { seen[k] = v; } } });
+    await view.resolveWebviewView({ onDidDispose() {}, webview: { onDidReceiveMessage() {}, postMessage: (m) => posted.push(m) } });
+    await wait();
+    assert.deepEqual([shown.length, requests.some((r) => r.params.editor)], [0, false], "nobody is looking, so the desktop notification has to do it");
+    focused = true;
+    polls[0]({ focused: true });
+    await wait(20);
+    editor = "/A";
+    polls[0]({ focused: true });
+    await wait(20);
+    assert.equal(shown.length, 1);
+    assert.deepEqual(posted.map((m) => [m.command, m.target, m.project]), [["switch", "codex", "/A"]], "not the folder that became active meanwhile");
+  } finally {
+    Module._load = load;
+    global.setInterval = every;
+  }
+});

@@ -4,7 +4,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import core, issues
+from . import core, issues, watch
 from .store import Store
 
 
@@ -30,6 +30,8 @@ def _status(store, params):
     if params.get("editor") and project:
         store.set_meta(f"editor_seen:{project['id']}", time.time())
     result = core.status(store, params.get("project"))
+    if params.get("editor") and result["limited"] and not result["paused"]:
+        watch.mark_announced(store, result["limits"][0])  # the extension shows a notification for this reply
     result["name"] = os.path.basename(result["root"]) or result["root"]
     return result
 

@@ -6,7 +6,8 @@ Every adapter module provides:
   describe(path)           {"native_id", "cwd", "side", "window"} or None if it should be ignored
   parse(record, key)       list of events for one transcript record
   signed_in(folder)        True, False, or None if it can't be told
-  create(packet, root, folder)  start a session that already holds the history, or raise Unsupported
+  create(packet, root, folder, started)  start a session that already holds the history, or raise Unsupported.
+                           Calls started(native_id, path) before it writes any of the history
   fallback(packet_file)    arguments for a fresh session that is given the packet instead
 """
 import json

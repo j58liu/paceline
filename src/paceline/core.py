@@ -14,6 +14,8 @@ from . import issues, watch
 from .adapters import ADAPTERS, Unsupported, environment, executable, version
 from .store import Store, home
 
+NEVER = 1e12  # a time that doesn't come
+
 
 class Problem(Exception):
     """Something the person can fix. The message says what happened, and fix says what to do."""
@@ -87,10 +89,13 @@ def enable(store: Store, cwd=None) -> dict:
                       "Go to a single project's folder and run `paceline init` there.")
     already = store.project_for(root)
     project = already or store.enable(root)
-    found = watch.catch_up(store, project)
-    watch.ensure_running()
-    return {"root": project["root"], "already": bool(already), "imported": len(found),
-            "sessions": store.one("SELECT count(*) n FROM sessions WHERE project_id = ?", project["id"])["n"]}
+    count = lambda: store.one("SELECT count(DISTINCT s.id) sessions, count(*) events FROM events e JOIN sessions s ON s.id = e.session_id "
+                              "WHERE s.project_id = ?", project["id"])
+    before = count()["events"]
+    watch.ensure_running()  # first, so a long import goes on even if this process is stopped
+    watch.catch_up(store, project, wait=600)
+    now = count()
+    return {"root": project["root"], "already": bool(already), "imported": now["events"] - before, "sessions": now["sessions"]}
 
 
 def pause(store: Store, project, on: bool) -> dict:
@@ -105,7 +110,8 @@ def pause(store: Store, project, on: bool) -> dict:
 def forget(store: Store, project) -> dict:
     for packet in (home() / "packets").glob(f"{project['id']}-*"):
         shutil.rmtree(packet, ignore_errors=True)
-    store.forget(project["id"])
+    with watch.lock(f"project-{project['id']}", 60):  # not while its history is still being read
+        store.forget(project["id"])
     return {"root": project["root"], "removed": True}
 
 
@@ -127,7 +133,7 @@ def status(store: Store, cwd=None) -> dict:
     watch.catch_up(store, project)
     if not store.paused(project["id"]):
         watch.ensure_running()
-    counts = store.one("SELECT count(DISTINCT s.id) sessions, count(e.id) events, max(e.ts) saved FROM sessions s "
+    counts = store.one("SELECT count(DISTINCT e.session_id) sessions, count(e.id) events, max(e.ts) saved FROM sessions s "
                        "LEFT JOIN events e ON e.session_id = s.id WHERE s.project_id = ?", project["id"])
     state, updated = store.state(project["id"])
     source = source_session(store, project["id"])
@@ -231,7 +237,7 @@ def preview(store: Store, project, target: str, budget=None, session=None) -> di
     from . import packet
 
     profile = profile_for(store, target)
-    watch.catch_up(store, project)
+    watch.catch_up(store, project, wait=60)
     p = packet.build(store, project, profile["harness"], budget, session)
     state, updated = store.state(project["id"])
     messages = sum(t["kind"] != "tool" for t in p.turns)
@@ -247,8 +253,12 @@ def edit_state(store: Store, project, goal=None, next_step=None) -> dict:
 def account_change(store: Store, project, profile, session=None) -> str:
     """Describe the move if it crosses accounts, so work code can't end up in a personal account by accident."""
     source = store.one("SELECT * FROM sessions WHERE id = ?", session) if session else source_session(store, project["id"])
-    origin = source and store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
-    if not origin or origin["label"] == profile["label"]:
+    if not source:
+        return ""
+    origin = store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
+    if not origin:
+        return f"This moves the conversation to {name_of(profile)}. It came from an account that was removed from Paceline, so it may be a different one."
+    if origin["label"] == profile["label"]:
         return ""
     return f"This moves the conversation from {name_of(origin)} to {name_of(profile)}, which is a different account."
 
@@ -258,24 +268,31 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     from . import packet
 
     profile = profile_for(store, target)
+    watch.catch_up(store, project, wait=60)  # before asking, so the question is about what will really move
+    source = source_session(store, project["id"])
+    session = session or (source and source["id"])
     crossing = account_change(store, project, profile, session)
     if crossing and not confirmed:
         raise NeedsConfirmation(crossing, "Add --yes if that is what you want.")
     problem, fix = blocker(profile)
     if problem:
         raise Problem(problem, fix)
-    watch.catch_up(store, project)
     built = packet.build(store, project, profile["harness"], budget, session)
     adapter, made = ADAPTERS[profile["harness"]], None
+
+    def started(native_id, path):
+        """Known from the first moment, so the watcher records nothing from it while the history is being written.
+        If that fails halfway, it stays this way and the unfinished session is never mistaken for work."""
+        store.session(project["id"], profile["harness"], native_id, path=path, profile_id=profile["id"], seeded=NEVER,
+                      parent_id=built.session, parent_event=built.last_event)
     try:
-        made = adapter.create(built, project["root"], profile["folder"])
+        made = adapter.create(built, project["root"], profile["folder"], started)
     except (Unsupported, OSError, KeyError, TypeError) as e:
         issues.log(profile["harness"], "Could not create a native session, so the context packet is used instead", error=str(e), version=version(adapter))
     now = time.time()
     if made:
         stat = os.stat(made["path"])
-        store.session(project["id"], profile["harness"], made["native_id"], path=made["path"], profile_id=profile["id"], offset=stat.st_size,
-                      inode=stat.st_ino, seeded=now, parent_id=built.session, parent_event=built.last_event)
+        store.session(project["id"], profile["harness"], made["native_id"], offset=stat.st_size, inode=stat.st_ino, seeded=now)
     row = store.db.execute(
         "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))

@@ -123,7 +123,7 @@ def signed_in(folder):
     return None if done is None else done.returncode == 0
 
 
-def create(packet, root, folder) -> dict:
+def create(packet, root, folder, started) -> dict:
     """Start a thread and add the history through Codex's own app-server. No model is called."""
     message = lambda role, kind, text: {"type": "message", "role": role, "content": [{"type": kind, "text": text}]}
     items = [message("user", "input_text", packet.header)]
@@ -138,14 +138,17 @@ def create(packet, root, folder) -> dict:
             items.append(message("user", "input_text", turn["text"]))
     warnings = []
     with AppServer(folder, root) as server:
-        started = server.call("thread/start", {"cwd": root})
-        thread = started["thread"]
+        # Without read-only, Codex marks the project as trusted in the person's config if their usual sandbox allows writing.
+        # It applies to this start only: `codex resume` goes back to their own settings.
+        reply = server.call("thread/start", {"cwd": root, "sandbox": "read-only"})
+        thread = reply["thread"]
+        started(thread["id"], thread.get("path"))
         for i in range(0, len(items), 200):
             server.call("thread/inject_items", {"threadId": thread["id"], "items": items[i:i + 200]})
         try:
             models = {m["model"] for m in server.call("model/list", {"includeHidden": True, "limit": 200})["data"]}
-            if models and started.get("model") not in models:
-                warnings.append(f"Codex is set to use {started['model']}, which your account doesn't list. If Codex reports an error, choose another model with /model.")
+            if models and reply.get("model") not in models:
+                warnings.append(f"Codex is set to use {reply['model']}, which your account doesn't list. If Codex reports an error, choose another model with /model.")
         except (Unsupported, KeyError, TypeError):
             pass  # only a courtesy check
     path = thread.get("path")
