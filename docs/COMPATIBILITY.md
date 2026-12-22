@@ -1,0 +1,100 @@
+# What works, what doesn't, and what hasn't been tested
+
+Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0, Antigravity CLI 1.6.1 and VS Code 1.151.1.
+
+- **Works** means it ran with the real program.
+- **Partly tested** means it ran with made-up data or a stand-in for part of the path.
+- **Untested** means it is built but never ran for real. Treat it as unsupported until someone tries it.
+
+## Summary
+
+| Feature | Claude Code | Codex | Antigravity CLI |
+| --- | --- | --- | --- |
+| Record sessions | Works | Works | Partly tested: made-up transcripts |
+| Move a conversation out | Works | Works | Partly tested: made-up transcripts |
+| Move a conversation in | Works | Works | Untested |
+| Notice a usage limit | Partly tested: made-up record in the format of a real one | Partly tested: made-up record | Partly tested: made-up message |
+| Hooks | Works | Untested | Untested |
+| MCP: read and update the state | Works | Works | Partly tested: added to its config, never called |
+| Setup and uninstall | Works | Works | Works |
+| More than one account | Partly tested: two folders, no second account | Partly tested: two folders, no second account | Not supported |
+
+| Interface | Result |
+| --- | --- |
+| Terminal menu | Works |
+| VS Code: panel, status bar, limit notification | Works. The agent itself was replaced by a stand-in |
+| `paceline app` window | Works |
+| Desktop notification on macOS | Partly tested: macOS accepted it, but nobody confirmed seeing it |
+| Python 3.11, 3.12, 3.13 and 3.14 | Automated tests pass on all four |
+
+## What was tried for real
+
+- **Cut off, then switched.** Claude Code was killed in the middle of a command and the work moved to Codex. Codex knew the goal, the ruled-out approach, the file and the interrupted command. Moving on from Codex back to Claude Code kept the goal and the reason.
+- **Secrets.** A made-up token typed in a Claude Code session did not appear in Paceline's data or in the new session.
+- **Setup and uninstall** ran with the real programs in a temporary home folder. Running setup twice changed nothing the second time, and uninstall restored Codex's config file byte for byte.
+- **No open port** while the window was running.
+- **A large history.** Importing 160 MB of made-up sessions took 80 seconds on a MacBook Air while other tests were running. The panel shows that it is importing.
+
+## Doesn't work, or works differently
+
+### Antigravity: signed-in use
+
+- **Result:** untested. The CLI wasn't signed in, and `agy` stops at sign-in before it runs any hook.
+- **Tried:** running a prompt while signed out. Adding the MCP server works signed out.
+- **For now:** recording follows Antigravity's documentation and third-party descriptions of its transcript format. If a record looks different, `paceline issues` shows it.
+- **To test:** sign in, run `paceline setup`, work in a recorded project, then check `paceline status` and `paceline issues`.
+
+### Antigravity: sessions from before setup
+
+- **Result:** not supported. Its transcripts don't name their project, so Paceline can't tell where they belong.
+
+### Antigravity: receiving the full conversation
+
+- **Result:** not supported. There is no documented way to add history to a session.
+- **For now:** the new session starts by reading the packet from `~/.paceline`. Nothing is added to your repository.
+
+### Codex: hooks need your approval
+
+- **Result:** Codex skips new hooks until you trust them in `/hooks`. Paceline doesn't bypass this, so its hooks haven't run inside Codex yet.
+- **For now:** recording doesn't need them while the watcher is running. Without them Codex isn't given the saved state at the start or reminded to update it. It can still use the MCP tools.
+
+### Codex: earlier conversation not shown
+
+- **Result:** after a switch, Codex's screen starts empty even though Codex has the history.
+- **For now:** Paceline says so just before it opens.
+
+### Codex: the chosen model may not be available
+
+- **Result:** a session fails to answer if the default model in Codex's config isn't available to the account.
+- **For now:** Paceline warns before opening, and the model can be changed with `/model`. It doesn't edit your config.
+
+### Claude Code: opening a prepared session on screen
+
+- **Result:** partly tested. A prepared session resumed and answered correctly without the interactive screen (`claude --print --resume`). On screen it was tested only as far as the question about trusting the folder.
+
+### Switching inside the Claude Code or Codex editor panels
+
+- **Result:** not built. A switch opens in a terminal.
+
+### Content that can't move
+
+- Images are replaced by `[image]`.
+- Hidden or encrypted reasoning stays with the service that made it.
+- Long tool output is shortened in the packet. The full text can still be searched.
+
+### Several tasks in one folder
+
+- **Result:** if a switch falls back to the packet, Paceline links it to the next new session of that agent in the project, for 10 minutes. If you start something unrelated first, that session gets linked instead.
+- **For now:** open the new session from Paceline, as offered.
+
+## Not tested at all
+
+- Windows and Linux. The code has paths for both.
+- Cursor, Antigravity's editor and other editors based on VS Code.
+- Screen readers. The panel passes automated accessibility checks, which don't replace a person using one.
+- A real usage limit reached while Paceline was running.
+- Whether people find it easy to use. That needs three to five people going from install to their first switch without help.
+
+## Reporting a problem
+
+Run `paceline issues` and include its output. Secrets are removed from it, but read it before you share it.

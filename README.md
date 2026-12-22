@@ -2,42 +2,116 @@
 
 **Rotate your AI coding agents without losing pace.**
 
-In a cycling paceline, riders take turns at the front. When the leader tires, they peel off, the next rider takes over, and the group never slows down. Paceline does that for AI coding harnesses: when Claude Code hits its usage limit, Codex or Antigravity takes the front with the same context, and the work keeps moving.
+In a cycling paceline, riders take turns at the front. When the leader tires, they peel off, the next rider takes over, and the group never slows down. Paceline does that for AI coding agents: when Claude Code hits its usage limit, Codex or Antigravity takes the front with the same context, and the work keeps moving.
+
+> **Status:** first version, tested on macOS only. Switching between Claude Code and Codex works. Antigravity is built from its documentation and hasn't been tested with a signed-in account. See [what has been tested](docs/COMPATIBILITY.md).
 
 ## The problem
 
-You hit the limit in one harness. You open another on a different subscription, and it knows nothing: not the goal, not the plan, not the three approaches you already ruled out. A `handoff.md` helps, but it is usually stale, and it can't be written at the moment you need it most, because the agent that would write it was just cut off.
+You hit the limit in one agent. You open another on a different subscription, and it knows nothing: not the goal, not the plan, not the three approaches you already ruled out. A `handoff.md` helps, but it is usually stale, and it can't be written at the moment you need it most, because the agent that would write it was just cut off.
 
-Paceline is a local hub that records what happens in each harness *while it happens*, keeps a small always-current summary of the work, and rebuilds that context in whichever harness you switch to.
+Paceline records what happens in each agent *while it happens*, keeps a short summary of the work, and rebuilds that context in whichever agent you switch to.
 
-> **Status:** design stage. No code yet. Read the [design doc](docs/DESIGN.md) and weigh in on the open questions.
+## Get started
 
-## How it will work
+You need [uv](https://docs.astral.sh/uv/) and at least two of Claude Code, Codex and the Antigravity CLI, already signed in.
 
-![Architecture: harnesses feed capture adapters, which feed a local hub with an event log, a state record and a packet builder, served through an MCP server and a CLI](docs/architecture.png)
+```sh
+uv tool install git+https://github.com/j58liu/paceline
+paceline setup            # connects Paceline to your agents, and shows every change first
+cd your-project
+paceline init             # starts recording this project and imports its earlier sessions
+```
 
-- **Capture continuously.** One adapter per harness tails its native transcript files and listens to its hooks, so nothing depends on a final summary being written.
-- **Keep a living state record.** Goal, plan, decisions and why, files touched, open problems, next step. It updates during the session, so it is current even after an abrupt cutoff.
-- **Serve it everywhere through MCP.** A local MCP server, registered in every harness, lets any agent read the state, update it, and search the full history.
-- **Switch with one command.** `paceline switch codex` builds a context packet sized to the target's window and writes a native resumable session where the harness supports it, or a bootstrap instructions file where it does not.
+If you use Codex, do one more thing: open it, type `/hooks`, and trust Paceline's two hooks. Codex skips new hooks until you do.
 
-## Planned harness support
+Then work as usual. Only projects you turn on are recorded.
 
-| Harness | Capture | Receive a switch | Milestone |
-| --- | --- | --- | --- |
-| Claude Code | Transcript watcher + hooks | Native session, then resume | M1 to M3 |
-| Codex CLI | Transcript watcher + notify hook | Native rollout or official import, then resume | M1 to M3 |
-| Antigravity | Hooks + MCP, transcripts best effort | Bootstrap rules file + MCP pull | M4 |
+## Switch agents
+
+When an agent reaches its limit, Paceline tells you and offers the others. It never switches by itself.
+
+| Where you work | What to use |
+| --- | --- |
+| VS Code | Choose **Continue in Codex** in the notification, or open the Paceline panel in the side bar |
+| Any other editor | `paceline app` opens the same panel in its own window |
+| Terminal or remote | `paceline` opens a menu, or run `paceline switch codex` |
+
+The new session opens in a terminal. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`. If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
+
+The VS Code extension isn't in the marketplace yet. To install it from a copy of this repository:
+
+```sh
+cd vscode
+npx @vscode/vsce package --no-dependencies
+code --install-extension paceline-0.1.0.vsix
+```
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["The agent you're using"] -- "session files" --> W["Watcher: removes secrets"]
+  W --> D[("History and saved state")]
+  A <-- "read, update, search (MCP)" --> D
+  D --> P["Context packet"]
+  P -- "new session" --> N["The agent you switch to"]
+```
+
+- **It records continuously.** A background process copies new records from each agent's own session files, so nothing depends on a final summary being written.
+- **It keeps the state of the work.** Goal, plan, decisions and why, ruled-out approaches, open problems and next step. The agent you are working with updates it through a local MCP server. Paceline makes no model calls of its own.
+- **It rebuilds the context.** The packet holds the state, the files changed, Git status and as much recent conversation as fits in half of the next agent's context window. The next agent can search the rest.
+
+| Agent | What is recorded | How a switch arrives |
+| --- | --- | --- |
+| Claude Code | Session files | A new session that already holds the conversation |
+| Codex | Session files | A new session that already holds the conversation. It isn't shown on screen, but Codex has it |
+| Antigravity CLI | Transcripts, once its hooks report them | A new session that starts by reading the packet |
+
+If a prepared session can't be created or opened, Paceline starts a fresh one with the packet instead.
+
+## More than one account
+
+If you keep work and personal accounts in separate config folders, give each one a name:
+
+```sh
+paceline profile add claude work ~/.claude-work
+paceline setup
+paceline switch claude:work
+```
+
+Paceline asks before it moves a conversation to a different account. Antigravity supports one account only.
+
+The saved state and history belong to the project, not to an account. Any agent you use in a project can read and search what was saved there, whichever account it came from.
 
 ## Principles
 
-- **Local only.** All data stays on your machine. No telemetry, no network listener.
-- **Secrets redacted before storage.**
-- **Not an account tool.** Paceline never touches logins or credentials, and it is not meant for rotating several accounts of the same service to dodge its limits. Which subscription you use is your call, within each vendor's terms.
+- **Local only.** All data stays in `~/.paceline`, readable only by you. No telemetry, no network listener. A switch sends the context to the agent you choose, as if you had typed it there.
+- **Secrets removed before storage.** Paceline recognises common key formats, passwords and tokens. It can't recognise every secret.
+- **Not an account tool.** Paceline never touches logins or credentials, and it is not meant for rotating several accounts of the same service to dodge its limits. Which subscription you use is your call, within each vendor's terms. Profiles keep separate accounts apart. At a limit, Paceline only suggests a different service.
 
-## Design
+## Undo and remove
 
-The full design (data model, capture per harness, switch flow, context budgeting, risks, milestones) is in [docs/DESIGN.md](docs/DESIGN.md).
+| To | Run |
+| --- | --- |
+| Stop recording for a while | `paceline pause`, then `paceline resume` |
+| Delete what was saved for a project | `paceline remove` |
+| Disconnect Paceline from your agents | `paceline uninstall` |
+| See errors and unsupported features | `paceline issues` |
+
+`paceline uninstall` puts your config files back as they were, except for changes made since, which it keeps. Your recorded history stays. Delete `~/.paceline` to remove that too.
+
+The recorded history takes up a bit more space than the sessions it was copied from, about 1.4 times as much in a test.
+
+## Development
+
+```sh
+uv run python -m unittest discover tests
+node --test tests/panel.test.js    # the panel and the VS Code extension, needs Node 22 or later
+```
+
+- [How it is designed](docs/DESIGN.md)
+- [What works, what doesn't, and what hasn't been tested](docs/COMPATIBILITY.md)
 
 ## License
 
