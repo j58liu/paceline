@@ -1,15 +1,20 @@
 """Claude Code: ~/.claude/projects/<project>/<session>.jsonl"""
 import json
+import os
 import re
 import sys
+import time
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import issues
 from ..store import Event
-from . import run, text_of, when
+from . import Unsupported, run, text_of, version, when
 
 TITLE = "Claude Code"
 COMMAND = "claude"
+LOGIN = "claude auth login"
 ENV = "CLAUDE_CONFIG_DIR"
 WINDOW = 200_000
 
@@ -137,3 +142,46 @@ def signed_in(folder):
         return bool(json.loads(done.stdout).get("loggedIn"))
     except (ValueError, AttributeError):
         return done.returncode == 0
+
+
+def create(packet, root, folder) -> dict:
+    """Write a new session file in Claude Code's own format. Existing sessions are never touched."""
+    name = slug(root)
+    if len(name) > 200:
+        raise Unsupported("This folder's path is too long for a native Claude Code session.")
+    session, parent, start = str(uuid.uuid4()), None, time.time() - len(packet.turns) / 1000 - 1
+    base = {"isSidechain": False, "userType": "external", "cwd": root, "sessionId": session, "version": version(sys.modules[__name__]), "gitBranch": ""}
+    lines = []
+
+    def add(role, content, stop="end_turn"):
+        nonlocal parent
+        message = {"role": role, "content": content}
+        if role == "assistant":
+            message = {"id": f"msg_{uuid.uuid4().hex[:24]}", "type": "message", "role": role, "model": "<synthetic>", "content": content,
+                       "stop_reason": stop, "stop_sequence": None, "usage": {"input_tokens": 0, "output_tokens": 0}}
+        record = {"parentUuid": parent, **base, "type": role, "message": message, "uuid": str(uuid.uuid4()),
+                  "timestamp": datetime.fromtimestamp(start + len(lines) / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+        parent = record["uuid"]
+        lines.append(json.dumps(record, ensure_ascii=False))
+
+    add("user", packet.header)
+    for i, turn in enumerate(packet.turns):
+        if turn["kind"] == "tool":
+            call = f"toolu_paceline_{i}"
+            add("assistant", [{"type": "tool_use", "id": call, "name": "recorded_tool", "input": {"tool": turn["name"], "input": turn["input"]}}], "tool_use")
+            add("user", [{"type": "tool_result", "tool_use_id": call, "content": turn["output"] or "(empty)"}])
+        elif turn["kind"] == "assistant":
+            add("assistant", [{"type": "text", "text": turn["text"]}])
+        else:
+            add("user", turn["text"])
+    path = Path(folder) / "projects" / name / f"{session}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return {"native_id": session, "path": str(path), "arguments": ["--resume", session], "warnings": []}
+
+
+def fallback(packet_file) -> dict:
+    """A fresh session that gets the packet as extra instructions. Uses only documented options."""
+    session = str(uuid.uuid4())
+    return {"native_id": session, "arguments": ["--session-id", session, "--append-system-prompt-file", str(packet_file)]}

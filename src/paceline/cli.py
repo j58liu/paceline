@@ -98,6 +98,113 @@ def cmd_issues(store, args):
     return found, show
 
 
+def show_preview(p: dict, full: bool = False) -> None:
+    if full:
+        print(p["text"])
+        return
+    print(f"From {p['source']} to {p['title']}")
+    print(f"  {count(p['messages'], 'message')} and {count(p['tools'], 'tool call')}, about {p['tokens']:,} tokens ({p['percent'] or 'under 1'}% of {p['title']}'s window)")
+    if p["left_out"]:
+        print(f"  {count(p['left_out'], 'older event')} won't fit. The next agent can still search them.")
+    if p["files"]:
+        print(f"  Files changed: {', '.join(p['files'][:6])}{' …' if len(p['files']) > 6 else ''}")
+    s = p["state"]
+    print(f"  Goal: {s['goal'] or 'not saved yet'}\n  Next step: {s['next_step'] or 'not saved yet'}")
+    if s["decisions"] or s["ruled_out"]:
+        print(f"  {count(len(s['decisions']), 'decision')}, {count(len(s['ruled_out']), 'ruled-out idea')}")
+
+
+def cmd_preview(store, args):
+    r = core.preview(store, core.project_at(store, args.project), args.agent, args.budget, args.session)
+    return r, lambda: show_preview(r, args.full)
+
+
+def cmd_edit(store, args):
+    if args.goal is None and args.next_step is None:
+        raise Problem("Nothing to change.", "Add --goal or --next-step.")
+    r = core.edit_state(store, core.project_at(store, args.project), args.goal, args.next_step)
+    return r, lambda: print("Saved.")
+
+
+def cmd_switch(store, args):
+    r = core.prepare(store, core.project_at(store, args.project), args.agent, args.budget, args.session)
+    if args.json:
+        return r, None
+    print(f"Carrying over about {r['tokens']:,} tokens from {r['source']} to {r['title']}.")
+    if not r["native"]:
+        print(f"This starts a new {r['title']} session that reads the saved context.")
+    for warning in r["warnings"]:
+        print(f"Note: {warning}")
+    if args.no_open:
+        return r, lambda: print(f"Ready. Open it with: {r['command']}")
+    if r["native"]:
+        print(f"Opening {r['title']}. Type \"continue\" there to carry on.\n")
+    sys.stdout.flush()
+    sys.exit(core.open_switch(store, r["switch"]))
+
+
+def cmd_open(store, args):
+    sys.exit(core.open_switch(store, args.number))
+
+
+def cmd_targets(store, args):
+    r = core.targets(store, core.project_at(store, args.project))
+    return r, lambda: [print(f"{t['id']}: {'ready' if t['ready'] else t['problem']}") for t in r]
+
+
+def menu(store) -> None:
+    """Plain numbered choices, so it works over SSH and with screen readers."""
+    if not store.project_for(os.getcwd()):
+        show_status(core.status(store))
+        if not ask("\nStart recording this folder now?"):
+            return
+        r = core.enable(store)
+        print(f"Now recording  {r['root']}")
+        if not r["imported"]:
+            print("Work with your agent as usual. Run `paceline` again when you want to switch.")
+            return
+    while True:
+        project = core.project_at(store)
+        print()
+        s = core.status(store)
+        show_status(s)
+        choices = core.targets(store, project) if s["source"] else []
+        if choices:
+            print("\nContinue in:")
+            for i, t in enumerate(choices, 1):
+                note = "ready" if t["ready"] else f"{t['problem']} {t['fix']}"
+                print(f"  {i}  {t['title']}: {'at its usage limit' if t['limited'] and t['ready'] else note}")
+        else:
+            print("\nNothing to carry over yet. Work with your agent first." if not s["source"] else "\nNo other agent is available.")
+        pause = "Record again" if s["paused"] else "Pause recording"
+        print(f"\n  p  Preview what will be carried over\n  e  Correct the goal or next step\n  s  {pause}\n  q  Quit")
+        answer = input("\nChoose: ").strip().lower()
+        try:
+            if answer in ("q", ""):
+                return
+            if answer == "s":
+                core.pause(store, project, not s["paused"])
+            elif answer == "e":
+                print("Press Enter to keep the current text.")
+                goal = input(f"Goal [{s['state']['goal'] or 'none'}]: ").strip()
+                step = input(f"Next step [{s['state']['next_step'] or 'none'}]: ").strip()
+                if goal or step:
+                    core.edit_state(store, project, goal or None, step or None)
+            elif answer == "p" and choices:
+                print()
+                show_preview(core.preview(store, project, choices[0]["id"]))
+            elif answer.isdigit() and 1 <= int(answer) <= len(choices):
+                chosen = choices[int(answer) - 1]
+                if not chosen["ready"]:
+                    print(f"\n{chosen['problem']} {chosen['fix']}")
+                    continue
+                return cmd_switch(store, parser().parse_args(["switch", chosen["id"]]))
+            else:
+                print("\nPlease choose one of the numbers or letters shown.")
+        except Problem as e:
+            print(f"\n{e} {e.fix}")
+
+
 def ask(question: str) -> bool:
     return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
@@ -192,6 +299,22 @@ def parser() -> argparse.ArgumentParser:
     add("resume", cmd_resume, "record this project again")
     add("remove", cmd_remove, "delete everything Paceline saved for this project").add_argument("--yes", action="store_true", help="don't ask")
     add("issues", cmd_issues, "show errors and unsupported features").add_argument("--limit", type=int, default=50)
+    for name, run, text in (("switch", cmd_switch, "continue this work in another agent"), ("preview", cmd_preview, "show what a switch would carry over")):
+        c = add(name, run, text)
+        c.add_argument("agent", help="claude, codex or antigravity")
+        c.add_argument("--budget", type=int, metavar="TOKENS", help="how much context to carry over (default: half the target's window)")
+        c.add_argument("--session", type=int, help=argparse.SUPPRESS)
+        if name == "switch":
+            c.add_argument("--no-open", action="store_true", help="prepare the session without opening it")
+        else:
+            c.add_argument("--full", action="store_true", help="print the full text")
+    c = add("edit", cmd_edit, "correct the saved goal or next step")
+    c.add_argument("--goal")
+    c.add_argument("--next-step")
+    sub.add_parser("targets", parents=[common]).set_defaults(run=cmd_targets)  # internal
+    c = sub.add_parser("open", parents=[common])  # internal
+    c.add_argument("number", type=int)
+    c.set_defaults(run=cmd_open)
     c = add("setup", cmd_setup, "connect Paceline to your coding agents")
     c.add_argument("--yes", action="store_true", help="don't ask")
     c.add_argument("--dry-run", action="store_true", help="show the changes without making them")
@@ -204,6 +327,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> None:
     args = parser().parse_args(argv)
+    guided = not args.command and sys.stdin.isatty() and sys.stdout.isatty()
     if not args.command:
         args = parser().parse_args(["status"])
     if args.command == "hook":
@@ -216,6 +340,8 @@ def main(argv=None) -> None:
         return mcp_server.serve()
     store = Store()
     try:
+        if guided:
+            return menu(store)
         result, show = args.run(store, args)
         print(json.dumps(result)) if args.json else show()
     except Problem as e:
@@ -226,5 +352,6 @@ def main(argv=None) -> None:
             if e.fix:
                 print(e.fix, file=sys.stderr)
         sys.exit(1)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
+        print()
         sys.exit(130)

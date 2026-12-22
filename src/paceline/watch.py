@@ -51,7 +51,10 @@ def register(store: Store, profile, path, only=None):
                     project["id"], profile["harness"], native)
     if old and old["path"] and old["path"] != str(path) and os.path.exists(old["path"]):
         native = f"{native}:{Path(path).parent.name}"  # the same session continued from another folder
-    return store.session(project["id"], profile["harness"], native, path=str(path), profile_id=profile["id"], side=int(info["side"]))
+    session = store.session(project["id"], profile["harness"], native, path=str(path), profile_id=profile["id"], side=int(info["side"]))
+    if not old and not info["side"] and time.time() - os.stat(path).st_mtime < 600:
+        store.claim(session)
+    return session
 
 
 def read_session(store: Store, session) -> list:

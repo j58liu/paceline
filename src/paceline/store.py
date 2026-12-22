@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS state(
 CREATE TABLE IF NOT EXISTS switches(
   id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   profile_id INTEGER REFERENCES profiles(id) ON DELETE CASCADE, ts REAL NOT NULL,
-  parent_id INTEGER, parent_event INTEGER, native_id TEXT, launch TEXT NOT NULL, packet TEXT NOT NULL,
+  parent_id INTEGER, parent_event INTEGER, native_id TEXT, native TEXT, packet TEXT NOT NULL,  -- native: arguments, or NULL to use the packet
   claimed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -162,6 +162,15 @@ class Store:
             "SELECT e.id, e.ts, e.kind, s.harness, snippet(events_fts, 0, '', '', ' … ', 40) AS snippet "
             "FROM events_fts JOIN events e ON e.id = events_fts.rowid JOIN sessions s ON s.id = e.session_id "
             "WHERE events_fts MATCH ? AND s.project_id = ? ORDER BY rank LIMIT ?", words, project_id, limit)
+
+    def claim(self, session):
+        """Link a session that just appeared to the switch that started it, when its id wasn't known in advance."""
+        switch = self.one("SELECT * FROM switches WHERE project_id = ? AND profile_id = ? AND claimed = 0 AND native_id IS NULL AND ts > ? "
+                          "ORDER BY id DESC LIMIT 1", session["project_id"], session["profile_id"], time.time() - 600)
+        if switch and session["id"] != switch["parent_id"] and not session["parent_id"]:
+            self.db.execute("UPDATE switches SET claimed = 1 WHERE id = ?", (switch["id"],))
+            self.db.execute("UPDATE sessions SET parent_id = ?, parent_event = ? WHERE id = ?", (switch["parent_id"], switch["parent_event"], session["id"]))
+        return switch
 
     # --- state
 

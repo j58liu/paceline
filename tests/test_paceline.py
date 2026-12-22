@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from paceline import core, hooks, issues, setup, watch
+from paceline import core, hooks, issues, packet, setup, watch
 from paceline.adapters import ADAPTERS, claude, codex
 from paceline.redact import redact, redact_all
 from paceline.store import Store, home
@@ -327,6 +327,106 @@ class State(Case):
         chosen = next(e for e in replies[3]["events"] if e["id"] == 2)
         self.assertIn("offset=21000", chosen["more"])
         self.assertIn("isn't recording", replies[4]["error"])
+
+
+class Switch(Case):
+    def setUp(self):
+        super().setUp()
+        for name, value in (("blocker", ("", "")), ("version", "1.0")):
+            patch = mock.patch.object(core, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.tool = lambda i, out="ok": [("assistant", [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": f"step {i}"}}]),
+                                         ("user", [{"type": "tool_result", "tool_use_id": f"t{i}", "content": out}])]
+
+    def record(self, *records):
+        self.claude_file(*records)
+        core.enable(self.store, self.root)
+        self.project = self.store.project_for(self.root)
+
+    def test_packet_keeps_order_and_pairs_tools(self):
+        self.record(("user", "count herons"), *self.tool(1, "4182"), ("assistant", [{"type": "text", "text": "4182 herons"}]),
+                    ("assistant", [{"type": "tool_use", "id": "t9", "name": "Bash", "input": {"command": "cut off"}}]))
+        p = packet.build(self.store, self.project, "codex")
+        self.assertEqual([t.get("text") or t["output"] for t in p.turns], ["count herons", "4182", "4182 herons", "(no output was recorded)"])
+        self.assertEqual(p.left_out, 0)
+
+    def test_budget_is_respected_and_what_is_left_out_is_named(self):
+        self.record(*[r for i in range(300) for r in (("user", f"request {i} " + "x" * 300), *self.tool(i, "y" * 3000))])
+        p = packet.build(self.store, self.project, "codex", budget=20_000)
+        self.assertLessEqual(p.used, 20_000)
+        self.assertGreater(p.used, 12_000)
+        self.assertIn("request 299", p.markdown())
+        kept = len([t for t in p.turns])
+        self.assertEqual(kept + p.left_out, 600)
+        self.assertIn("Earlier requests from the person", p.header)
+
+    def test_claude_session_file(self):
+        self.codex_file(message("user", "count herons"), {"type": "function_call", "name": "exec", "arguments": "ls", "call_id": "1"},
+                        {"type": "function_call_output", "call_id": "1", "output": "a.py"}, message("assistant", "Found it"))
+        core.enable(self.store, self.root)
+        self.project = self.store.project_for(self.root)
+        r = core.prepare(self.store, self.project, "claude")
+        self.assertTrue(r["native"])
+        path = Path(self.store.one("SELECT path FROM sessions WHERE harness = 'claude'")["path"])
+        records = [json.loads(x) for x in path.read_text().splitlines()]
+        self.assertEqual([x["parentUuid"] for x in records], [None] + [x["uuid"] for x in records[:-1]])
+        self.assertEqual([x["type"] for x in records], ["user", "user", "assistant", "user", "assistant"])
+        self.assertEqual(records[2]["message"]["content"][0]["id"], records[3]["message"]["content"][0]["tool_use_id"])
+        self.assertEqual(path.parent.name, claude.slug(str(self.root)))
+        return path
+
+    def test_carried_history_is_not_recorded_twice(self):
+        path = self.test_claude_session_file()
+        self.now = time.time() + 100
+        with open(path, "a") as f:
+            f.write(json.dumps({"type": "user", "uuid": "new", "timestamp": iso(self.now), "cwd": str(self.root), "message": {"content": "next request"}}) + "\n")
+        path.write_text(path.read_text())  # even if the file is read from the start again
+        self.store.db.execute("UPDATE sessions SET offset = 0 WHERE harness = 'claude'")
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(self.events("user"), ["count herons", "next request"])
+        text = [t.get("text") for t in packet.build(self.store, self.project, "codex").turns if t["kind"] != "tool"]
+        self.assertIn("in order: Codex, then Claude Code.", packet.build(self.store, self.project, "codex").header)
+        self.assertEqual(text, ["count herons", "Found it", "next request"], "a later switch carries the whole story")
+
+    def test_a_failed_native_session_falls_back_to_the_packet(self):
+        self.record(("user", "count herons"))
+        with mock.patch.object(codex, "create", side_effect=core.Unsupported("no")):
+            r = core.prepare(self.store, self.project, "codex")
+        self.assertFalse(r["native"])
+        self.assertIn("packet is used instead", issues.read()[-1]["problem"])
+        ran = []
+        with mock.patch.object(core, "_foreground", side_effect=lambda a, row, args: ran.append(args) or 0):
+            core.open_switch(self.store, r["switch"])
+        saved = next((home() / "packets").glob("*.md"))
+        self.assertIn(str(saved), ran[0][0])
+        self.assertIn("count herons", saved.read_text())
+        self.codex_file(message("user", "Read the file"), name="fresh")
+        watch.catch_up(self.store, self.project)
+        fresh = self.store.one("SELECT * FROM sessions WHERE harness = 'codex'")
+        self.assertIsNotNone(fresh["parent_id"], "the fresh session is linked to the one it continues")
+
+    def test_native_session_that_fails_to_open_falls_back(self):
+        path = self.test_claude_session_file()
+        switch, ran = self.store.one("SELECT max(id) id FROM switches")["id"], []
+        with mock.patch.object(core, "_foreground", side_effect=lambda a, row, args: ran.append(args) or (1 if "--resume" in args else 0)):
+            self.assertEqual(core.open_switch(self.store, switch), 0)
+        self.assertEqual([a[0] for a in ran], ["--resume", "--session-id"])
+        self.assertTrue(path.exists())
+
+    def test_at_a_limit_only_other_services_are_offered(self):
+        self.record(("user", "go"))
+        self.store.db.execute("INSERT INTO profiles(harness, label, folder) VALUES ('claude', 'personal', '/x')")
+        ids = lambda: [t["id"] for t in core.targets(self.store, self.project)]
+        self.assertIn("claude:personal", ids())
+        self.claude_file(Limits.limit(self, resetsAt=self.now + 900))
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(sorted(ids()), ["antigravity", "codex"])
+
+    def test_nothing_to_carry_over(self):
+        self.record()
+        with self.assertRaises(core.Problem):
+            core.preview(self.store, self.project, "codex")
 
 
 class Setup(Case):

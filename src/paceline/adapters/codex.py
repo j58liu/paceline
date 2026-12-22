@@ -1,15 +1,20 @@
 """Codex CLI and editor extension: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl"""
 import json
+import queue
 import re
+import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
-from .. import issues
+from .. import __version__, issues
 from ..store import Event
-from . import run, text_of, when
+from . import Unsupported, environment, executable, run, text_of, when
 
 TITLE = "Codex"
 COMMAND = "codex"
+LOGIN = "codex login"
 ENV = "CODEX_HOME"
 WINDOW = 200_000
 
@@ -115,3 +120,102 @@ def _event(p, kind, key, ts):
 def signed_in(folder):
     done = run(sys.modules[__name__], folder, "login", "status")
     return None if done is None else done.returncode == 0
+
+
+def create(packet, root, folder) -> dict:
+    """Start a thread and add the history through Codex's own app-server. No model is called."""
+    message = lambda role, kind, text: {"type": "message", "role": role, "content": [{"type": kind, "text": text}]}
+    items = [message("user", "input_text", packet.header)]
+    for i, turn in enumerate(packet.turns):
+        if turn["kind"] == "tool":
+            call = f"call_paceline_{i}"
+            items.append({"type": "function_call", "name": "recorded_tool", "call_id": call, "arguments": json.dumps({"tool": turn["name"], "input": turn["input"]})})
+            items.append({"type": "function_call_output", "call_id": call, "output": turn["output"] or "(empty)"})
+        elif turn["kind"] == "assistant":
+            items.append(message("assistant", "output_text", turn["text"]))
+        else:
+            items.append(message("user", "input_text", turn["text"]))
+    warnings = []
+    with AppServer(folder, root) as server:
+        started = server.call("thread/start", {"cwd": root})
+        thread = started["thread"]
+        for i in range(0, len(items), 200):
+            server.call("thread/inject_items", {"threadId": thread["id"], "items": items[i:i + 200]})
+        try:
+            models = {m["model"] for m in server.call("model/list", {"includeHidden": True, "limit": 200})["data"]}
+            if models and started.get("model") not in models:
+                warnings.append(f"Codex is set to use {started['model']}, which your account doesn't list. If Codex reports an error, choose another model with /model.")
+        except (Unsupported, KeyError, TypeError):
+            pass  # only a courtesy check
+    path = thread.get("path")
+    if not path or not Path(path).exists():
+        raise Unsupported("Codex accepted the history but didn't save the session.")
+    return {"native_id": thread["id"], "path": path, "arguments": ["resume", thread["id"]], "warnings": warnings}
+
+
+def fallback(packet_file) -> dict:
+    prompt = f"Read {packet_file} first. It holds the context of work you are continuing. Then say in two sentences where things stand and wait."
+    return {"native_id": None, "arguments": [prompt]}
+
+
+class AppServer:
+    """The few JSON-RPC calls needed, over standard input and output."""
+
+    def __init__(self, folder, root, timeout=30):
+        exe = executable(sys.modules[__name__])
+        if not exe:
+            raise Unsupported("Codex isn't installed.")
+        self.timeout, self.lines, self.next_id = timeout, queue.Queue(), 0
+        self.process = subprocess.Popen([exe, "app-server"], cwd=root, env=environment(sys.modules[__name__], folder), text=True,
+                                        encoding="utf-8", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for line in self.process.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def __enter__(self):
+        try:
+            self.call("initialize", {"clientInfo": {"name": "paceline", "title": "Paceline", "version": __version__}})
+            self._send({"method": "initialized"})
+        except BaseException:
+            self.__exit__()
+            raise
+        return self
+
+    def __exit__(self, *_):
+        try:
+            self.process.stdin.close()
+            self.process.wait(10)
+        except (OSError, subprocess.TimeoutExpired):
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+
+    def _send(self, message):
+        try:
+            self.process.stdin.write(json.dumps(message) + "\n")
+            self.process.stdin.flush()
+        except OSError as e:
+            raise Unsupported(f"Codex's app-server stopped: {e}") from e
+
+    def call(self, method, params):
+        self.next_id += 1
+        self._send({"id": self.next_id, "method": method, "params": params})
+        end = time.monotonic() + self.timeout
+        while True:
+            try:
+                line = self.lines.get(timeout=max(0.01, end - time.monotonic()))
+            except queue.Empty:
+                raise Unsupported(f"Codex didn't answer {method} in {self.timeout} seconds.") from None
+            if line is None:
+                raise Unsupported(f"Codex's app-server stopped during {method}.")
+            try:
+                reply = json.loads(line)
+            except ValueError:
+                continue
+            if reply.get("id") == self.next_id and "method" not in reply:
+                if "error" in reply:
+                    raise Unsupported(f"Codex refused {method}: {reply['error'].get('message')}")
+                return reply["result"]

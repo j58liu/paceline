@@ -1,12 +1,16 @@
 """What Paceline can do, as plain functions. The terminal, the editor panel and the window all call these."""
+import json
 import os
+import shlex
+import signal
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import issues, watch
-from .adapters import ADAPTERS
-from .store import Store
+from .adapters import ADAPTERS, Unsupported, environment, executable, version
+from .store import Store, home
 
 
 class Problem(Exception):
@@ -93,6 +97,8 @@ def pause(store: Store, project, on: bool) -> dict:
 
 
 def forget(store: Store, project) -> dict:
+    for packet in (home() / "packets").glob(f"{project['id']}-*.md"):
+        packet.unlink(missing_ok=True)
     store.forget(project["id"])
     return {"root": project["root"], "removed": True}
 
@@ -124,3 +130,132 @@ def status(store: Store, cwd=None) -> dict:
                source=ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
     out["limits"] = watch.active_limits(store)
     return out
+
+
+# --- switching
+
+def profile_for(store: Store, target: str):
+    """'codex' or 'claude:work'."""
+    harness, _, label = target.partition(":")
+    if harness not in ADAPTERS:
+        raise Problem(f"Paceline doesn't know '{harness}'.", f"Choose one of: {', '.join(ADAPTERS)}.")
+    found = [p for p in store.profiles() if p["harness"] == harness and p["label"] == (label or "default")]
+    if not found:
+        raise Problem(f"There is no {ADAPTERS[harness].TITLE} profile called '{label}'.", "Run `paceline profile list` to see your profiles.")
+    return found[0]
+
+
+def blocker(profile) -> tuple[str, str]:
+    """What stops a switch to this profile, and the one step that fixes it."""
+    adapter = ADAPTERS[profile["harness"]]
+    if not executable(adapter):
+        return f"{adapter.TITLE} isn't installed.", f"Install it so that the `{adapter.COMMAND}` command works, then try again."
+    if adapter.signed_in(profile["folder"]) is False:
+        prefix = f"{adapter.ENV}={shlex.quote(profile['folder'])} " if profile["label"] != "default" else ""
+        return f"{adapter.TITLE} isn't signed in.", f"Run `{prefix}{adapter.LOGIN}` in a terminal, then try again."
+    return "", ""
+
+
+def targets(store: Store, project) -> list[dict]:
+    """Where the person could continue, best choices first."""
+    source = source_session(store, project["id"])
+    limited = {x["profile_id"] for x in watch.active_limits(store)}
+    here = source["harness"] if source else None
+    limit_here = bool(source and source["profile_id"] in limited)
+    profiles = [p for p in store.profiles() if not (source and p["id"] == source["profile_id"])
+                # At a limit, only offer a different service. Another account can still be named explicitly.
+                and not (limit_here and p["harness"] == here)]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        blocked = list(pool.map(blocker, profiles))
+    out = []
+    for p, (problem, fix) in zip(profiles, blocked):
+        label = f" ({p['label']})" if p["label"] != "default" else ""
+        out.append({"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": ADAPTERS[p["harness"]].TITLE + label,
+                    "ready": not problem, "problem": problem, "fix": fix, "limited": p["id"] in limited})
+    return sorted(out, key=lambda t: (not t["ready"], t["limited"]))
+
+
+def preview(store: Store, project, target: str, budget=None, session=None) -> dict:
+    from . import packet
+
+    profile = profile_for(store, target)
+    watch.catch_up(store, project)
+    p = packet.build(store, project, profile["harness"], budget, session)
+    state, updated = store.state(project["id"])
+    messages = sum(t["kind"] != "tool" for t in p.turns)
+    return {"target": target, "title": ADAPTERS[profile["harness"]].TITLE, "source": p.source, "tokens": p.used, "window": p.window,
+            "percent": round(100 * p.used / p.window), "messages": messages, "tools": len(p.turns) - messages, "left_out": p.left_out,
+            "state": state, "state_updated": updated or None, "files": files_touched(store, project, 60), "text": p.markdown()}
+
+
+def edit_state(store: Store, project, goal=None, next_step=None) -> dict:
+    return store.save_state(project["id"], {"goal": goal, "next_step": next_step}, "person")
+
+
+def prepare(store: Store, project, target: str, budget=None, session=None) -> dict:
+    """Create the target session without opening it."""
+    from . import packet
+
+    profile = profile_for(store, target)
+    problem, fix = blocker(profile)
+    if problem:
+        raise Problem(problem, fix)
+    watch.catch_up(store, project)
+    built = packet.build(store, project, profile["harness"], budget, session)
+    adapter, made = ADAPTERS[profile["harness"]], None
+    try:
+        made = adapter.create(built, project["root"], profile["folder"])
+    except (Unsupported, OSError, KeyError, TypeError) as e:
+        issues.log(profile["harness"], "Could not create a native session, so the context packet is used instead", error=str(e), version=version(adapter))
+    now = time.time()
+    if made:
+        stat = os.stat(made["path"])
+        store.session(project["id"], profile["harness"], made["native_id"], path=made["path"], profile_id=profile["id"], offset=stat.st_size,
+                      inode=stat.st_ino, seeded=now, parent_id=built.session, parent_event=built.last_event)
+    row = store.db.execute(
+        "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))
+    return {"switch": row.lastrowid, "title": adapter.TITLE, "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
+            "left_out": built.left_out, "warnings": made["warnings"] if made else [], "command": f"paceline open {row.lastrowid}"}
+
+
+def open_switch(store: Store, switch_id: int) -> int:
+    """Run the target harness in this terminal. If the native session won't open, start a fresh one with the packet."""
+    row = store.one("SELECT w.*, p.harness, p.folder, p.label, j.root FROM switches w JOIN profiles p ON p.id = w.profile_id "
+                    "JOIN projects j ON j.id = w.project_id WHERE w.id = ?", switch_id)
+    if not row:
+        raise Problem(f"There is no prepared switch number {switch_id}.", "Run `paceline switch` again.")
+    adapter = ADAPTERS[row["harness"]]
+    if row["native"]:
+        started = time.monotonic()
+        code = _foreground(adapter, row, json.loads(row["native"]))
+        # A session that can't be resumed fails at once. Anything later is the person closing it.
+        if code == 0 or time.monotonic() - started > 8:
+            return code
+        issues.log(row["harness"], "The native session didn't open, so the context packet is used instead", exit_code=code, version=version(adapter))
+        print(f"\n{adapter.TITLE} couldn't open the prepared session. Starting a new one with the same context.\n")
+    folder = home() / "packets"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    for old in folder.iterdir():
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    path = folder / f"{row['project_id']}-{switch_id}.md"
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        f.write(row["packet"])
+    fresh = adapter.fallback(path)
+    store.db.execute("UPDATE switches SET ts = ?, native_id = ?, claimed = 0 WHERE id = ?", (time.time(), fresh["native_id"], switch_id))
+    if fresh["native_id"]:
+        store.session(row["project_id"], row["harness"], fresh["native_id"], profile_id=row["profile_id"], parent_id=row["parent_id"], parent_event=row["parent_event"])
+    return _foreground(adapter, row, fresh["arguments"])
+
+
+def _foreground(adapter, row, arguments) -> int:
+    exe = executable(adapter)
+    if not exe:
+        raise Problem(*blocker(row))
+    # Ctrl+C belongs to the harness while it runs. A handler, unlike SIG_IGN, isn't inherited by it.
+    before = signal.signal(signal.SIGINT, lambda *_: None)
+    try:
+        return subprocess.run([exe, *arguments], cwd=row["root"], env=environment(adapter, row["folder"])).returncode
+    finally:
+        signal.signal(signal.SIGINT, before)

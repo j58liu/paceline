@@ -9,10 +9,11 @@ from pathlib import Path
 
 from .. import issues
 from ..store import Event
-from . import run, text_of, when
+from . import Unsupported, run, text_of, when
 
 TITLE = "Antigravity"
 COMMAND = "agy"
+LOGIN = "agy login"
 ENV = ""  # no documented way to point it at another folder
 WINDOW = 200_000
 
@@ -73,3 +74,7 @@ def parse(record, key):
 def signed_in(folder):
     done = run(sys.modules[__name__], folder, "login", "--status")
     return None if done is None else done.returncode == 0
+
+
+def create(packet, root, folder) -> dict:
+    raise Unsupported("Antigravity has no way to add history to a session.")
