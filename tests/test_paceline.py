@@ -429,6 +429,59 @@ class Switch(Case):
             core.preview(self.store, self.project, "codex")
 
 
+class Profiles(Case):
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(core, "blocker", return_value=("", ""))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.work = self.home / ".claude-work"
+        self.work.mkdir()
+        core.add_profile(self.store, "claude", "work", str(self.work))
+
+    def test_sessions_are_filed_under_their_profile(self):
+        self.claude_file(("user", "from work"), folder=self.work, name="w")
+        self.claude_file(("user", "from home"), name="h")
+        core.enable(self.store, self.root)
+        rows = self.store.all("SELECT p.label, e.text FROM events e JOIN sessions s ON s.id = e.session_id JOIN profiles p ON p.id = s.profile_id ORDER BY e.id")
+        self.assertEqual({tuple(r) for r in rows}, {("work", "from work"), ("default", "from home")})
+
+    def test_adding_a_profile_later_imports_its_history(self):
+        core.enable(self.store, self.root)
+        other = self.home / "cx"
+        self.codex_file(message("user", "old work"), folder=other)
+        os.utime(next(other.rglob("*.jsonl")), (1, 1))
+        core.add_profile(self.store, "codex", "work", str(other))
+        watch.catch_up(self.store, self.store.project_for(self.root))
+        self.assertEqual(self.events(), ["old work"])
+
+    def test_another_account_needs_agreement(self):
+        self.claude_file(("user", "secret work"), folder=self.work)
+        core.enable(self.store, self.root)
+        project = self.store.project_for(self.root)
+        with self.assertRaises(core.NeedsConfirmation) as caught:
+            core.prepare(self.store, project, "claude")
+        self.assertIn("from Claude Code (work) to Claude Code", str(caught.exception))
+        self.assertEqual(list((self.home / ".claude").rglob("*.jsonl")), [], "nothing is written before agreeing")
+        self.assertTrue(core.prepare(self.store, project, "claude", confirmed=True)["native"])
+        self.assertEqual(len(list((self.home / ".claude").rglob("*.jsonl"))), 1)
+
+    def test_environment_is_set_only_for_extra_folders(self):
+        from paceline.adapters import environment
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "/elsewhere", "CLAUDECODE": "1"}):
+            self.assertNotIn("CLAUDE_CONFIG_DIR", environment(claude, claude.default_folder()))
+            env = environment(claude, self.work)
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], str(self.work))
+        self.assertNotIn("CLAUDECODE", env)
+
+    def test_bad_profiles_are_refused(self):
+        for args in (("claude", "work", str(self.home)), ("claude", "again", str(self.work)), ("claude", "x", "/missing"), ("claude", "a b", str(self.home)),
+                     ("antigravity", "work", str(self.home)), ("gemini", "x", str(self.home))):
+            with self.subTest(args), self.assertRaises(core.Problem) as caught:
+                core.add_profile(self.store, *args)
+            self.assertTrue(caught.exception.fix)
+
+
 class Setup(Case):
     def setUp(self):
         super().setUp()

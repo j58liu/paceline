@@ -104,6 +104,8 @@ def show_preview(p: dict, full: bool = False) -> None:
         return
     print(f"From {p['source']} to {p['title']}")
     print(f"  {count(p['messages'], 'message')} and {count(p['tools'], 'tool call')}, about {p['tokens']:,} tokens ({p['percent'] or 'under 1'}% of {p['title']}'s window)")
+    if p["account_change"]:
+        print(f"  {p['account_change']}")
     if p["left_out"]:
         print(f"  {count(p['left_out'], 'older event')} won't fit. The next agent can still search them.")
     if p["files"]:
@@ -127,7 +129,15 @@ def cmd_edit(store, args):
 
 
 def cmd_switch(store, args):
-    r = core.prepare(store, core.project_at(store, args.project), args.agent, args.budget, args.session)
+    project = core.project_at(store, args.project)
+    try:
+        r = core.prepare(store, project, args.agent, args.budget, args.session, args.yes)
+    except core.NeedsConfirmation as e:
+        if args.json or not sys.stdin.isatty():
+            raise
+        if not ask(f"{e}\nContinue?"):
+            return {}, lambda: print("Nothing was sent.")
+        r = core.prepare(store, project, args.agent, args.budget, args.session, True)
     if args.json:
         return r, None
     print(f"Carrying over about {r['tokens']:,} tokens from {r['source']} to {r['title']}.")
@@ -141,6 +151,19 @@ def cmd_switch(store, args):
         print(f"Opening {r['title']}. Type \"continue\" there to carry on.\n")
     sys.stdout.flush()
     sys.exit(core.open_switch(store, r["switch"]))
+
+
+def cmd_profile(store, args):
+    if args.action == "add":
+        if not (args.agent and args.name and args.folder):
+            raise Problem("A profile needs an agent, a name and a folder.", "Example: paceline profile add claude work ~/.claude-work")
+        r = core.add_profile(store, args.agent, args.name, args.folder)
+        return r, lambda: print(f"Added {r['title']}, using {r['folder']}.\nRun `paceline setup` to connect it.")
+    if args.action == "remove":
+        r = core.remove_profile(store, f"{args.agent}:{args.name or 'default'}")
+        return r, lambda: print(f"Removed {r['title']}. Its folder and sign-in are untouched.")
+    r = core.list_profiles(store)
+    return r, lambda: [print(f"{p['id']}: {p['title']}, {p['folder']}") for p in r]
 
 
 def cmd_open(store, args):
@@ -301,13 +324,19 @@ def parser() -> argparse.ArgumentParser:
     add("issues", cmd_issues, "show errors and unsupported features").add_argument("--limit", type=int, default=50)
     for name, run, text in (("switch", cmd_switch, "continue this work in another agent"), ("preview", cmd_preview, "show what a switch would carry over")):
         c = add(name, run, text)
-        c.add_argument("agent", help="claude, codex or antigravity")
+        c.add_argument("agent", help="claude, codex or antigravity, or a profile such as claude:work")
         c.add_argument("--budget", type=int, metavar="TOKENS", help="how much context to carry over (default: half the target's window)")
         c.add_argument("--session", type=int, help=argparse.SUPPRESS)
         if name == "switch":
+            c.add_argument("--yes", action="store_true", help="agree to move the conversation to a different account")
             c.add_argument("--no-open", action="store_true", help="prepare the session without opening it")
         else:
             c.add_argument("--full", action="store_true", help="print the full text")
+    c = add("profile", cmd_profile, "keep several accounts apart, such as work and personal")
+    c.add_argument("action", choices=("list", "add", "remove"), nargs="?", default="list")
+    c.add_argument("agent", nargs="?")
+    c.add_argument("name", nargs="?")
+    c.add_argument("folder", nargs="?", help="the account's config folder, where you have already signed in")
     c = add("edit", cmd_edit, "correct the saved goal or next step")
     c.add_argument("--goal")
     c.add_argument("--next-step")
@@ -346,7 +375,7 @@ def main(argv=None) -> None:
         print(json.dumps(result)) if args.json else show()
     except Problem as e:
         if args.json:
-            print(json.dumps({"error": str(e), "fix": e.fix}))
+            print(json.dumps({"error": str(e), "fix": e.fix, "confirm": isinstance(e, core.NeedsConfirmation)}))
         else:
             print(e, file=sys.stderr)
             if e.fix:

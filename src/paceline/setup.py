@@ -188,9 +188,11 @@ def apply(store: Store, change: dict) -> bool:
     return True
 
 
-def uninstall(store: Store) -> list[str]:
+def uninstall(store: Store, only: int | None = None) -> list[str]:
     done = []
     for profile in store.profiles():
+        if only and profile["id"] != only:
+            continue
         harness, adapter = profile["harness"], ADAPTERS[profile["harness"]]
         path = Path(profile["folder"]) / HOOK_FILES[harness]
         key, backup = f"setup:{path}", _backup(path)

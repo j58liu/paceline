@@ -1,6 +1,7 @@
 """What Paceline can do, as plain functions. The terminal, the editor panel and the window all call these."""
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -19,6 +20,10 @@ class Problem(Exception):
     def __init__(self, message: str, fix: str = ""):
         super().__init__(message)
         self.fix = fix
+
+
+class NeedsConfirmation(Problem):
+    """The person has to agree first, because context would move to a different account."""
 
 
 def git(root, *args) -> str:
@@ -132,6 +137,50 @@ def status(store: Store, cwd=None) -> dict:
     return out
 
 
+# --- profiles: one per account, each with its own config folder
+
+def name_of(profile) -> str:
+    title = ADAPTERS[profile["harness"]].TITLE
+    return title if profile["label"] == "default" else f"{title} ({profile['label']})"
+
+
+def list_profiles(store: Store) -> list[dict]:
+    return [{"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": name_of(p), "folder": p["folder"]} for p in store.profiles()]
+
+
+def add_profile(store: Store, harness: str, label: str, folder: str) -> dict:
+    if harness not in ADAPTERS:
+        raise Problem(f"Paceline doesn't know '{harness}'.", f"Choose one of: {', '.join(ADAPTERS)}.")
+    adapter = ADAPTERS[harness]
+    if not adapter.ENV:
+        raise Problem(f"{adapter.TITLE} has no documented way to keep a second account in its own folder.", "Paceline supports one account for it.")
+    if not re.fullmatch(r"[\w-]{1,30}", label):
+        raise Problem("A profile name can only use letters, numbers, - and _.", "Pick a short name such as work.")
+    path = os.path.realpath(os.path.expanduser(folder))
+    if not os.path.isdir(path):
+        raise Problem(f"There is no folder at {path}.", f"Sign in there first by running: {adapter.ENV}={shlex.quote(path)} {adapter.LOGIN}")
+    store.profiles()  # makes sure the default ones exist
+    for old in store.all("SELECT * FROM profiles WHERE harness = ?", harness):
+        if old["label"] == label:
+            raise Problem(f"There is already a profile called {name_of(old)}.", "Choose another name.")
+        if os.path.realpath(old["folder"]) == path:
+            raise Problem(f"{path} already belongs to {name_of(old)}.", "Each profile needs its own folder.")
+    store.db.execute("INSERT INTO profiles(harness, label, folder) VALUES (?, ?, ?)", (harness, label, path))
+    store.db.execute("UPDATE projects SET scanned = 0")  # look for earlier sessions in the new folder too
+    return {"id": f"{harness}:{label}", "title": f"{adapter.TITLE} ({label})", "folder": path}
+
+
+def remove_profile(store: Store, target: str) -> dict:
+    from . import setup
+
+    profile = profile_for(store, target)
+    if profile["label"] == "default":
+        raise Problem("The default profile can't be removed.", "Run `paceline uninstall` to disconnect it.")
+    setup.uninstall(store, only=profile["id"])
+    store.db.execute("DELETE FROM profiles WHERE id = ?", (profile["id"],))
+    return {"title": name_of(profile), "folder": profile["folder"]}
+
+
 # --- switching
 
 def profile_for(store: Store, target: str):
@@ -169,8 +218,7 @@ def targets(store: Store, project) -> list[dict]:
         blocked = list(pool.map(blocker, profiles))
     out = []
     for p, (problem, fix) in zip(profiles, blocked):
-        label = f" ({p['label']})" if p["label"] != "default" else ""
-        out.append({"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": ADAPTERS[p["harness"]].TITLE + label,
+        out.append({"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": name_of(p),
                     "ready": not problem, "problem": problem, "fix": fix, "limited": p["id"] in limited})
     return sorted(out, key=lambda t: (not t["ready"], t["limited"]))
 
@@ -183,8 +231,8 @@ def preview(store: Store, project, target: str, budget=None, session=None) -> di
     p = packet.build(store, project, profile["harness"], budget, session)
     state, updated = store.state(project["id"])
     messages = sum(t["kind"] != "tool" for t in p.turns)
-    return {"target": target, "title": ADAPTERS[profile["harness"]].TITLE, "source": p.source, "tokens": p.used, "window": p.window,
-            "percent": round(100 * p.used / p.window), "messages": messages, "tools": len(p.turns) - messages, "left_out": p.left_out,
+    return {"target": target, "title": name_of(profile), "source": p.source, "tokens": p.used, "window": p.window,
+            "percent": round(100 * p.used / p.window), "account_change": account_change(store, project, profile, session), "messages": messages, "tools": len(p.turns) - messages, "left_out": p.left_out,
             "state": state, "state_updated": updated or None, "files": files_touched(store, project, 60), "text": p.markdown()}
 
 
@@ -192,11 +240,23 @@ def edit_state(store: Store, project, goal=None, next_step=None) -> dict:
     return store.save_state(project["id"], {"goal": goal, "next_step": next_step}, "person")
 
 
-def prepare(store: Store, project, target: str, budget=None, session=None) -> dict:
+def account_change(store: Store, project, profile, session=None) -> str:
+    """Describe the move if it crosses accounts, so work code can't end up in a personal account by accident."""
+    source = store.one("SELECT * FROM sessions WHERE id = ?", session) if session else source_session(store, project["id"])
+    origin = source and store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
+    if not origin or origin["label"] == profile["label"]:
+        return ""
+    return f"This moves the conversation from {name_of(origin)} to {name_of(profile)}, which is a different account."
+
+
+def prepare(store: Store, project, target: str, budget=None, session=None, confirmed=False) -> dict:
     """Create the target session without opening it."""
     from . import packet
 
     profile = profile_for(store, target)
+    crossing = account_change(store, project, profile, session)
+    if crossing and not confirmed:
+        raise NeedsConfirmation(crossing, "Add --yes if that is what you want.")
     problem, fix = blocker(profile)
     if problem:
         raise Problem(problem, fix)
@@ -215,7 +275,7 @@ def prepare(store: Store, project, target: str, budget=None, session=None) -> di
     row = store.db.execute(
         "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))
-    return {"switch": row.lastrowid, "title": adapter.TITLE, "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
+    return {"switch": row.lastrowid, "title": name_of(profile), "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
             "left_out": built.left_out, "warnings": made["warnings"] if made else [], "command": f"paceline open {row.lastrowid}"}
 
 
