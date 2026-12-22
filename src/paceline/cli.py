@@ -1,12 +1,13 @@
 """The paceline command."""
 import argparse
 import json
+import os
 import sys
 import time
 
 from . import __version__, core, issues
 from .core import Problem
-from .store import Store
+from .store import Store, home
 
 
 def ago(ts) -> str:
@@ -97,6 +98,73 @@ def cmd_issues(store, args):
     return found, show
 
 
+def ask(question: str) -> bool:
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def cmd_setup(store, args):
+    from . import setup
+
+    found, missing = setup.profiles_to_set_up(store)
+    planned = setup.changes(store)
+    if args.json:
+        if args.yes:
+            planned = [{**c, "done": setup.apply(store, c)} for c in planned]
+        return {"changes": planned, "missing": missing}, None
+    if not found:
+        raise Problem("No supported coding agent is installed.", "Install Claude Code, Codex or the Antigravity CLI, then run `paceline setup` again.")
+    print("Found: " + ", ".join(dict.fromkeys(_titles()[p["harness"]] for p in found)))
+    if missing:
+        print("Not installed: " + ", ".join(missing))
+    if not planned:
+        print("Everything is already set up.")
+    else:
+        print("\nPaceline needs to make these changes. Existing files are backed up first.")
+        for c in planned:
+            print(f"  - {c['text']}")
+        if args.dry_run:
+            return {}, lambda: print("\nNothing was changed.")
+        if not args.yes and not sys.stdin.isatty():
+            raise Problem("Setup needs your confirmation.", "Run it in a terminal, or add --yes.")
+        if not args.yes and not ask("\nMake these changes?"):
+            return {}, lambda: print("Nothing was changed.")
+        failed = [c for c in planned if not setup.apply(store, c)]
+        for c in failed:
+            print(f"Didn't work: {c['text']}. Run `paceline issues` for details.")
+        if len(failed) < len(planned):
+            print("Done. Run `paceline uninstall` to undo this at any time.")
+        if any(c["harness"] == "codex" and c["kind"] == "hooks" for c in planned):
+            print("\nOne step only you can do: open Codex, type /hooks, and trust the two Paceline hooks.\nCodex skips new hooks until you do. Recording works either way.")
+    if not store.project_for(os.getcwd()) and sys.stdin.isatty() and not args.yes and ask(f"\nStart recording this folder now? {os.getcwd()}"):
+        cmd_init(store, args)[1]()
+    if store.project_for(os.getcwd()):
+        print()
+        return {}, cmd_status(store, args)[1]
+    return {}, lambda: print("\nNext: go to a project folder and run `paceline init` to start recording it.")
+
+
+def cmd_uninstall(store, args):
+    from . import setup
+
+    if not args.yes:
+        if args.json or not sys.stdin.isatty():
+            raise Problem("Uninstalling removes Paceline's hooks and MCP server.", "Add --yes to confirm.")
+        if not ask("Remove Paceline's hooks and MCP server from your coding agents? What it recorded is kept."):
+            return {"removed": []}, lambda: print("Nothing was changed.")
+    done = setup.uninstall(store)
+
+    def show():
+        print("\n".join(done) or "There was nothing to remove.")
+        print(f"Your recorded history is still in {home()}. Delete that folder to remove it too.")
+    return {"removed": done}, show
+
+
+def _titles() -> dict:
+    from .adapters import ADAPTERS
+
+    return {name: a.TITLE for name, a in ADAPTERS.items()}
+
+
 def cmd_watch(store, args):
     from . import watch
 
@@ -124,6 +192,12 @@ def parser() -> argparse.ArgumentParser:
     add("resume", cmd_resume, "record this project again")
     add("remove", cmd_remove, "delete everything Paceline saved for this project").add_argument("--yes", action="store_true", help="don't ask")
     add("issues", cmd_issues, "show errors and unsupported features").add_argument("--limit", type=int, default=50)
+    c = add("setup", cmd_setup, "connect Paceline to your coding agents")
+    c.add_argument("--yes", action="store_true", help="don't ask")
+    c.add_argument("--dry-run", action="store_true", help="show the changes without making them")
+    add("uninstall", cmd_uninstall, "disconnect Paceline from your coding agents").add_argument("--yes", action="store_true", help="don't ask")
+    sub.add_parser("hook").add_argument("harness", choices=("claude", "codex", "antigravity"))  # internal
+    sub.add_parser("mcp")  # internal
     sub.add_parser("watch", parents=[common]).set_defaults(run=cmd_watch)  # internal
     return p
 
@@ -132,6 +206,14 @@ def main(argv=None) -> None:
     args = parser().parse_args(argv)
     if not args.command:
         args = parser().parse_args(["status"])
+    if args.command == "hook":
+        from . import hooks
+
+        return hooks.run(args.harness)
+    if args.command == "mcp":
+        from . import mcp_server
+
+        return mcp_server.serve()
     store = Store()
     try:
         result, show = args.run(store, args)

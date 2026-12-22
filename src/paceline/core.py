@@ -25,6 +25,39 @@ def git(root, *args) -> str:
     return done.stdout.rstrip("\n") if done.returncode == 0 else ""
 
 
+def stamp(ts) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "never"
+
+
+def clip(text: str, limit: int) -> str:
+    """Shorten the middle: the start says what something is, and the end usually holds the result."""
+    if len(text) <= limit:
+        return text
+    head = max(0, limit * 2 // 3)
+    tail = max(0, limit - head)
+    return f"{text[:head]}\n[… {len(text) - head - tail:,} characters left out …]\n{text[len(text) - tail:]}"
+
+
+def state_text(state: dict) -> str:
+    names = {"goal": "Goal", "plan": "Plan", "decisions": "Decisions", "ruled_out": "Ruled out", "open_problems": "Open problems", "next_step": "Next step"}
+    parts = []
+    for key, name in names.items():
+        value = state.get(key)
+        if isinstance(value, list) and value:
+            parts.append(f"{name}:\n" + "\n".join(f"- {v}" for v in value))
+        elif value:
+            parts.append(f"{name}: {value}")
+    return "\n".join(parts)
+
+
+def files_touched(store: Store, project, limit: int = 100) -> list[str]:
+    """Files the agents changed, most recent first, relative to the project."""
+    rows = store.all("SELECT f.value path, max(e.ts) ts FROM events e JOIN sessions s ON s.id = e.session_id, json_each(e.meta, '$.files') f "
+                     "WHERE s.project_id = ? GROUP BY f.value ORDER BY ts DESC LIMIT ?", project["id"], limit)
+    root = project["root"].rstrip(os.sep) + os.sep
+    return [r["path"].removeprefix(root) for r in rows]
+
+
 def project_at(store: Store, cwd=None):
     project = store.project_for(cwd or os.getcwd())
     if not project:

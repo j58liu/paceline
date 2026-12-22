@@ -2,13 +2,15 @@
 import json
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from paceline import core, issues, watch
+from paceline import core, hooks, issues, setup, watch
 from paceline.adapters import ADAPTERS, claude, codex
 from paceline.redact import redact, redact_all
 from paceline.store import Store, home
@@ -243,6 +245,140 @@ class Limits(Case):
             watch.announce_limits(self.store, watch.catch_up(self.store, project))
         self.assertEqual(watch.notify.call_count, 1)
         self.assertIn("Claude Code reached its limit", watch.notify.call_args[0][0])
+
+
+class State(Case):
+    def setUp(self):
+        super().setUp()
+        self.project = self.store.enable(self.root)
+
+    def test_decisions_accumulate_and_the_rest_is_replaced(self):
+        save = lambda **changes: self.store.save_state(self.project["id"], changes, "test")
+        save(goal="count herons", plan=["a", "b"], decisions=["CSV, because it is simple"])
+        save(plan=["b"], decisions=["CSV, because it is simple", "UTC, because of travel"], goal=None)
+        state, _ = self.store.state(self.project["id"])
+        self.assertEqual((state["goal"], state["plan"]), ("count herons", ["b"]))
+        self.assertEqual(state["decisions"], ["CSV, because it is simple", "UTC, because of travel"])
+
+    def hook(self, harness, **data):
+        return hooks.respond(self.store, harness, {"cwd": str(self.root / "src"), **data})
+
+    def test_session_start_supplies_the_state(self):
+        self.store.save_state(self.project["id"], {"goal": "count herons", "decisions": ["x" * 20_000]}, "test")
+        text = self.hook("claude", hook_event_name="SessionStart")
+        self.assertIn("count herons", text)
+        self.assertIn(str(self.root), text)
+        self.assertLessEqual(len(text), hooks.LIMIT + 100)
+
+    def test_other_folders_and_paused_projects_get_nothing(self):
+        self.assertEqual(hooks.respond(self.store, "claude", {"cwd": str(self.home), "hook_event_name": "SessionStart"}), "")
+        self.store.set_paused(self.project["id"], True)
+        self.assertEqual(self.hook("claude", hook_event_name="SessionStart"), "")
+
+    def test_reminder_every_fifth_turn(self):
+        self.store.db.execute("UPDATE projects SET created = 0")
+        for turn in range(1, 11):
+            self.claude_file(("user", f"turn {turn}"))
+            watch.catch_up(self.store, self.project)
+            self.assertEqual(bool(self.hook("codex", hook_event_name="UserPromptSubmit")), turn % 5 == 0, turn)
+
+    def test_antigravity_session_is_linked_by_its_hook(self):
+        path = self.home / "brain/x/transcript.jsonl"
+        path.parent.mkdir(parents=True)
+        steps = [{"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "Count herons"},
+                 {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "On it", "thinking": "hm", "tool_calls": [{"name": "run_command", "args": {"c": "ls"}}]},
+                 {"step_index": 2, "source": "MODEL", "type": "RUN_COMMAND", "content": "count.py"}]
+        path.write_text("".join(json.dumps(s) + "\n" for s in steps))
+        out = hooks.respond(self.store, "antigravity", {"workspacePaths": [str(self.root)], "conversationId": "a1", "transcriptPath": str(path), "hookEventName": "SessionStart"})
+        self.assertIn("Paceline is recording", out)
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(self.events(), ["Count herons", "hm", "On it", '{"c": "ls"}', "count.py"])
+
+    def test_a_broken_hook_still_answers(self):
+        for stdin in ("not json", "", '{"cwd": 5}'):
+            with self.subTest(stdin):
+                done = subprocess.run([sys.executable, "-m", "paceline", "hook", "claude"], input=stdin, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stdout.strip()), (0, "{}"), done.stderr)
+
+    def test_mcp_server(self):
+        self.claude_file(("user", "herons nest in March"), ("assistant", [{"type": "text", "text": "z" * 60_000}]))
+        watch.catch_up(self.store, self.project)
+        project, calls = str(self.root), []
+        call = lambda name, **a: calls.append(("tools/call", {"name": name, "arguments": {"project": project, **a}}))
+        call("update_state", goal="count herons", decisions=["CSV, because it is simple"])
+        call("get_state")
+        call("search_history", query="nest herons")
+        call("get_events", event_id=2, offset=1000)
+        calls.append(("tools/call", {"name": "get_state", "arguments": {"project": str(self.home)}}))
+        messages = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
+                    {"jsonrpc": "2.0", "method": "notifications/initialized"}]
+        process = subprocess.Popen([sys.executable, "-m", "paceline", "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: [process.kill(), process.communicate()])
+        send = lambda m: (process.stdin.write(json.dumps(m) + "\n"), process.stdin.flush())
+        for m in messages:
+            send(m)
+        self.assertIn("result", json.loads(process.stdout.readline()))
+        replies = []
+        for i, (method, params) in enumerate(calls, 1):
+            send({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+            replies.append(json.loads(json.loads(process.stdout.readline())["result"]["content"][0]["text"]))
+        self.assertEqual(replies[1]["goal"], "count herons")
+        self.assertIn("nest", replies[2]["results"][0]["text"])
+        chosen = next(e for e in replies[3]["events"] if e["id"] == 2)
+        self.assertIn("offset=21000", chosen["more"])
+        self.assertIn("isn't recording", replies[4]["error"])
+
+
+class Setup(Case):
+    def setUp(self):
+        super().setUp()
+        for name, value in (("executable", "/bin/x"), ("_mcp_present", True), ("_mcp", True), ("command", ["/opt/my tools/paceline"])):
+            patch = mock.patch.object(setup, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.settings = self.home / ".claude/settings.json"
+        self.settings.parent.mkdir()
+
+    def install(self):
+        for change in setup.changes(self.store):
+            setup.apply(self.store, change)
+
+    def test_uninstall_restores_files_exactly(self):
+        original = '{"theme":"dark",\n   "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "mine"}]}]}}'
+        self.settings.write_text(original)
+        self.settings.chmod(0o640)
+        self.install()
+        added = json.loads(self.settings.read_text())
+        self.assertEqual(added["theme"], "dark")
+        self.assertEqual([g["hooks"][0]["command"] for g in added["hooks"]["SessionStart"]], ["mine", "'/opt/my tools/paceline' hook claude"])
+        self.assertEqual(setup.changes(self.store), [], "a second setup has nothing to do")
+        setup.uninstall(self.store)
+        self.assertEqual(self.settings.read_text(), original)
+        self.assertEqual(stat.S_IMODE(self.settings.stat().st_mode), 0o640)
+        self.assertEqual([str(p) for p in self.home.rglob("*") if p.name in ("hooks.json", "settings.json.paceline-backup")], [])
+
+    def test_uninstall_keeps_later_edits(self):
+        self.settings.write_text("{}")
+        self.install()
+        data = json.loads(self.settings.read_text())
+        data["theme"] = "light"
+        self.settings.write_text(json.dumps(data))
+        setup.uninstall(self.store)
+        self.assertEqual(json.loads(self.settings.read_text()), {"theme": "light"})
+
+    def test_invalid_config_is_left_alone(self):
+        self.settings.write_text('{"theme": // comment\n "dark"}')
+        with self.assertRaises(core.Problem):
+            setup.changes(self.store)
+        self.assertIn("// comment", self.settings.read_text())
+
+    def test_symlinked_config_stays_a_symlink(self):
+        real = self.home / "dotfiles.json"
+        real.write_text("{}")
+        self.settings.symlink_to(real)
+        self.install()
+        self.assertTrue(self.settings.is_symlink())
+        self.assertIn("hooks", json.loads(real.read_text()))
 
 
 if __name__ == "__main__":
