@@ -1,0 +1,83 @@
+/* Uses the editor's theme colors when there are any, and its own light or dark ones in the window. */
+:root {
+  --bg: var(--vscode-sideBar-background, #ffffff);
+  --fg: var(--vscode-foreground, #1f2328);
+  --soft: var(--vscode-descriptionForeground, #59636e);
+  --line: var(--vscode-panel-border, var(--vscode-contrastBorder, #d1d9e0));
+  --field: var(--vscode-input-background, #f6f8fa);
+  --field-fg: var(--vscode-input-foreground, #1f2328);
+  --main: var(--vscode-button-background, #0b57d0);
+  --main-fg: var(--vscode-button-foreground, #ffffff);
+  --plain: var(--vscode-button-secondaryBackground, #eaeef2);
+  --plain-fg: var(--vscode-button-secondaryForeground, #1f2328);
+  --focus: var(--vscode-focusBorder, #0b57d0);
+  --warn: var(--vscode-editorWarning-foreground, #9a6700);
+  --bad: var(--vscode-errorForeground, #b3261e);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--vscode-sideBar-background, #1c1e21);
+    --fg: var(--vscode-foreground, #e8eaed);
+    --soft: var(--vscode-descriptionForeground, #a8b0b9);
+    --line: var(--vscode-panel-border, var(--vscode-contrastBorder, #3c4148));
+    --field: var(--vscode-input-background, #26292d);
+    --field-fg: var(--vscode-input-foreground, #e8eaed);
+    --main: var(--vscode-button-background, #a8c7fa);
+    --main-fg: var(--vscode-button-foreground, #062e6f);
+    --plain: var(--vscode-button-secondaryBackground, #33373d);
+    --plain-fg: var(--vscode-button-secondaryForeground, #e8eaed);
+    --focus: var(--vscode-focusBorder, #a8c7fa);
+    --warn: var(--vscode-editorWarning-foreground, #f2c14e);
+    --bad: var(--vscode-errorForeground, #f2b8b5);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); overflow-wrap: anywhere;
+  font: var(--vscode-font-size, 14px)/1.5 var(--vscode-font-family, system-ui, sans-serif); }
+main { max-width: 34rem; margin: 0 auto; }
+h1 { font-size: 1.3em; margin: 0; }
+h2 { font-size: 1em; margin: 0 0 8px; }
+p { margin: 0 0 8px; }
+section { margin-top: 20px; }
+#state { color: var(--soft); }
+/* Each state has its own shape as well as its own words. */
+#state::before { content: "○"; display: inline-block; width: 1.3em; }
+#state[data-state="recording"]::before { content: "●"; }
+#state[data-state="paused"]::before { content: "❙❙"; letter-spacing: -.1em; }
+#state[data-state="limit"]::before { content: "▲"; color: var(--warn); }
+#saved:not(:empty)::before { content: " · "; }
+#limit, #problem, .notice { border: 1px solid var(--line); border-inline-start: 4px solid var(--warn); border-radius: 4px; padding: 10px 12px; }
+#problem { border-inline-start-color: var(--bad); }
+#limit p, #problem p { margin: 4px 0 0; }
+#problem button { margin-top: 8px; }
+ul { list-style: none; margin: 0; padding: 0; }
+#targets li { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+#targets li .main { flex: 1 1 10rem; }
+#targets li p { flex-basis: 100%; margin: 0; color: var(--soft); }
+#targets-note:empty { display: none; }
+dl { margin: 0; }
+dt, label { color: var(--soft); }
+dd { margin: 0 0 8px; }
+#lists details { margin-bottom: 4px; }
+#lists li li { margin: 0 0 4px 1.2em; list-style: disc; }
+button, select, textarea { font: inherit; }
+button { min-height: 32px; padding: 5px 14px; border: 1px solid transparent; border-radius: 4px; background: var(--plain); color: var(--plain-fg); cursor: pointer; }
+button.main { background: var(--main); color: var(--main-fg); font-weight: 600; }
+button:hover { filter: brightness(1.08); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+summary { cursor: pointer; padding: 5px 0; }
+details p { color: var(--soft); }
+select, textarea { width: 100%; background: var(--field); color: var(--field-fg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+textarea { resize: vertical; margin-bottom: 8px; }
+progress { width: 100%; height: 8px; accent-color: var(--main); }
+pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; background: var(--field); color: var(--field-fg); padding: 8px; border-radius: 4px;
+  font: .92em/1.45 var(--vscode-editor-font-family, ui-monospace, monospace); }
+code { background: var(--field); color: var(--field-fg); padding: 1px 4px; border-radius: 3px; font: .92em var(--vscode-editor-font-family, ui-monospace, monospace); }
+dialog { width: min(32rem, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+dialog::backdrop { background: rgb(0 0 0 / .45); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) { button { transition: filter .12s; } }

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-NONCE'; script-src 'nonce-NONCE'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paceline</title>
+<style nonce="NONCE">/*panel.css*/</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="name">Paceline</h1>
+    <p id="state" data-state="loading"><span id="state-text">Loading…</span><span id="saved"></span></p>
+    <label id="projects-row" hidden>Project <select id="projects"></select></label>
+  </header>
+  <p id="live" role="status" class="unseen"></p>
+
+  <section id="problem" role="alert" hidden>
+    <strong id="problem-text"></strong>
+    <p id="problem-fix"></p>
+    <button id="problem-close" type="button">Close</button>
+  </section>
+
+  <section id="off" hidden>
+    <p>Paceline isn't recording this project.</p>
+    <p>Once it is, you can move your work to another coding agent without explaining it again. Everything stays on this computer.</p>
+    <button id="enable" type="button" class="main">Start recording this project</button>
+    <button id="choose" type="button" hidden>Choose another folder…</button>
+  </section>
+
+  <div id="on" hidden>
+    <section id="limit" hidden>
+      <strong id="limit-title"></strong>
+      <p id="limit-text"></p>
+    </section>
+
+    <section aria-labelledby="continue-title">
+      <h2 id="continue-title">Continue in</h2>
+      <ul id="targets"></ul>
+      <p id="targets-note"></p>
+    </section>
+
+    <section aria-labelledby="context-title">
+      <h2 id="context-title">Saved context</h2>
+      <dl>
+        <dt>Goal</dt><dd id="goal"></dd>
+        <dt>Next step</dt><dd id="next"></dd>
+      </dl>
+      <ul id="lists"></ul>
+    </section>
+
+    <section>
+      <button id="pause" type="button">Pause recording</button>
+      <details>
+        <summary>More</summary>
+        <p id="folder"></p>
+        <p id="counts"></p>
+        <button id="remove" type="button">Delete this project's data…</button>
+      </details>
+    </section>
+  </div>
+</main>
+
+<dialog id="preview" aria-labelledby="preview-title">
+  <form method="dialog">
+    <h2 id="preview-title"></h2>
+    <p id="preview-account" class="notice" hidden></p>
+    <p id="preview-size"></p>
+    <progress id="preview-bar" max="100" aria-label="Share of the context window used"></progress>
+    <p id="preview-left"></p>
+    <label for="edit-goal">Goal</label>
+    <textarea id="edit-goal" rows="3"></textarea>
+    <label for="edit-next">Next step</label>
+    <textarea id="edit-next" rows="2"></textarea>
+    <p id="preview-files"></p>
+    <details><summary>Read all of it</summary><pre id="preview-text" tabindex="0" aria-label="Full context"></pre></details>
+    <div class="row">
+      <button id="preview-go" type="button" class="main"></button>
+      <button value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text"></p>
+    <div class="row">
+      <button id="confirm-yes" value="yes"></button>
+      <button value="cancel" autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="busy" aria-labelledby="busy-text">
+  <p id="busy-text"></p>
+  <button id="busy-cancel" type="button">Cancel</button>
+</dialog>
+<script nonce="NONCE">/*panel.js*/</script>
+</body>
+</html>

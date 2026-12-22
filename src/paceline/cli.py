@@ -167,6 +167,22 @@ def cmd_open(store, args):
     sys.exit(core.open_switch(store, args.number))
 
 
+def cmd_app(store, args):
+    from . import window
+
+    store.close()
+    window.show(os.path.abspath(args.project or os.getcwd()))
+    return {}, lambda: None
+
+
+def cmd_call(store, args):
+    from . import actions
+
+    request = json.loads(sys.stdin.read())
+    args.json = True
+    return actions.call(store, request["name"], request.get("params") or {}), None
+
+
 def cmd_targets(store, args):
     r = core.targets(store, core.project_at(store, args.project))
     return r, lambda: [print(f"{t['id']}: {'ready' if t['ready'] else t['problem']}") for t in r]
@@ -337,6 +353,8 @@ def parser() -> argparse.ArgumentParser:
     c = add("edit", cmd_edit, "correct the saved goal or next step")
     c.add_argument("--goal")
     c.add_argument("--next-step")
+    add("app", cmd_app, "open the Paceline window")
+    sub.add_parser("call", parents=[common]).set_defaults(run=cmd_call)  # internal: used by the editor extension
     sub.add_parser("targets", parents=[common]).set_defaults(run=cmd_targets)  # internal
     c = sub.add_parser("open", parents=[common])  # internal
     c.add_argument("number", type=int)

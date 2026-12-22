@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from paceline import core, hooks, issues, packet, setup, watch
+from paceline import actions, core, hooks, issues, packet, setup, watch
 from paceline.adapters import ADAPTERS, claude, codex
 from paceline.redact import redact, redact_all
 from paceline.store import Store, home
@@ -596,6 +596,41 @@ class Setup(Case):
         self.install()
         self.assertTrue(self.settings.is_symlink())
         self.assertIn("hooks", json.loads(real.read_text()))
+
+
+class Panel(Case):
+    def call(self, name, **params):
+        return actions.call(self.store, name, {"project": str(self.root), **params})
+
+    def test_problems_are_returned_not_raised(self):
+        self.assertIn("paceline init", self.call("targets")["fix"])
+        self.assertIn("error", self.call("nonsense"))
+        with mock.patch.object(core, "status", side_effect=ZeroDivisionError):
+            self.assertIn("safe", self.call("status")["error"])
+        self.assertIn("ZeroDivisionError", issues.read()[-1]["error"])
+
+    def test_an_edit_in_the_preview_is_carried_over(self):
+        self.claude_file(("user", "count herons"))
+        self.call("enable")
+        with mock.patch.object(core, "blocker", return_value=("", "")):
+            made = self.call("switch", target="antigravity", goal="count egrets")
+        self.assertIn("Goal: count egrets", self.store.one("SELECT packet FROM switches WHERE id = ?", made["switch"])["packet"])
+
+    def test_page_only_allows_its_own_script(self):
+        page = actions.html()
+        self.assertNotIn("unsafe", page)
+        self.assertNotIn("NONCE", page)
+        self.assertNotRegex(page, r"\.(innerHTML|outerHTML|insertAdjacentHTML)|document\.write")
+        self.assertNotEqual(page, actions.html(), "the nonce changes every time")
+
+    def test_editor_visit_silences_the_desktop_notification(self):
+        self.claude_file(("user", "go"))
+        self.call("enable")
+        self.call("status", editor=True)
+        self.now = time.time()
+        self.claude_file(Limits.limit(self, resetsAt=int(self.now) + 900))
+        watch.announce_limits(self.store, watch.catch_up(self.store, self.store.project_for(self.root)))
+        self.assertEqual(watch.notify.call_count, 0)
 
 
 if __name__ == "__main__":
