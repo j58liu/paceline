@@ -121,7 +121,7 @@ def status(store: Store, cwd=None) -> dict:
     project = store.project_for(cwd or os.getcwd())
     out = {"enabled": bool(project), "root": project["root"] if project else os.path.realpath(cwd or os.getcwd()),
            "projects": [p["root"] for p in store.all("SELECT root FROM projects ORDER BY root")],
-           "limits": watch.active_limits(store) if project else []}
+           "limits": [], "limited": False}
     if not project:
         return out
     watch.catch_up(store, project)
@@ -134,7 +134,10 @@ def status(store: Store, cwd=None) -> dict:
     out.update(paused=store.paused(project["id"]), sessions=counts["sessions"], events=counts["events"],
                saved=counts["saved"], state=state, state_updated=updated or None, now=time.time(),
                source=ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
-    out["limits"] = watch.active_limits(store)
+    # Only the agent in use calls for a switch. After moving on, an earlier agent's limit is just a detail.
+    used = source and source["profile_id"]
+    out["limits"] = sorted(watch.active_limits(store), key=lambda x: x["profile_id"] != used)
+    out["limited"] = any(x["profile_id"] == used for x in out["limits"])
     return out
 
 

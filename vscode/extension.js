@@ -1,0 +1,149 @@
+"use strict";
+// Hosts the panel that ships with the paceline command, adds a status bar item, and offers a switch at a usage limit.
+const vscode = require("vscode");
+const { execFile } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const NAMES = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
+const INSTALL = "uv tool install git+https://github.com/j58liu/paceline";
+let view = null, bar = null, context = null;
+
+/** Editors started from the Dock don't share the shell's PATH, so look in the usual places too. */
+function program() {
+  const chosen = vscode.workspace.getConfiguration("paceline").get("path");
+  if (chosen) return chosen;
+  const name = process.platform === "win32" ? "paceline.exe" : "paceline";
+  const folders = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+  return folders.filter(path.isAbsolute).map((f) => path.join(f, name)).find((f) => fs.existsSync(f)) || null;
+}
+
+function folder() {
+  const active = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
+  const chosen = active || (vscode.workspace.workspaceFolders || [])[0];
+  return chosen && chosen.uri.scheme === "file" ? chosen.uri.fsPath : null;
+}
+
+/** Ask paceline for something. The request goes through standard input, so nothing in it can be read as a command. */
+function call(name, params = {}) {
+  // ponytail: one short process per request, a long-lived one if 0.2 s per refresh ever matters
+  return new Promise((resolve) => {
+    const exe = program(), project = params.project || folder();
+    if (!exe) return resolve({ error: "Paceline isn't installed.", fix: `Run \`${INSTALL}\` in a terminal, then \`paceline setup\`.`, missing: true });
+    const child = execFile(exe, ["call"], { cwd: project || os.homedir(), timeout: 120000, maxBuffer: 64 * 1024 * 1024 }, (error, out) => {
+      try { resolve(JSON.parse(out)); } catch { resolve({ error: "Paceline didn't respond.", fix: "Try again, or run `paceline status` in a terminal to see why." }); }
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(JSON.stringify({ name, params: { ...params, project } }));
+  });
+}
+
+function openTerminal({ switch: number, root, title }) {
+  const exe = program();
+  const quoted = process.platform === "win32" ? `& "${exe}"` : `'${exe.replace(/'/g, "'\\''")}'`;
+  const terminal = vscode.window.createTerminal({ name: title, cwd: root });
+  terminal.show();
+  terminal.sendText(`${quoted} open ${Number(number)}`);
+  return { opened: true };
+}
+
+// --- panel
+
+const provider = {
+  async resolveWebviewView(v) {
+    view = v;
+    v.onDidDispose(() => { view = null; });
+    v.webview.options = { enableScripts: true, localResourceRoots: [] };
+    v.webview.onDidReceiveMessage(async ({ id, name, params }) => {
+      if (name === "retry") return load(v);
+      const result = name === "open" ? openTerminal(params) : await call(name, params);
+      v.webview.postMessage({ reply: id, result });
+      if (["enable", "pause", "remove"].includes(name)) poll();
+    });
+    await load(v);
+  },
+};
+
+async function load(v) {
+  const page = folder() ? await call("panel") : { error: "No folder is open.", fix: "Open a project folder to use Paceline." };
+  v.webview.html = page.html || trouble(page);
+}
+
+function trouble({ error, fix }) {
+  const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/`([^`]*)`/g, "<code>$1</code>");
+  const nonce = require("crypto").randomBytes(16).toString("base64");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paceline</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
+<style nonce="${nonce}">body{padding:16px;line-height:1.5;overflow-wrap:anywhere}button{min-height:32px;padding:5px 14px;border:0;border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:inherit}</style></head>
+<body><main><h1>Paceline</h1><p role="alert"><strong>${safe(error)}</strong></p><p>${safe(fix)}</p><button type="button">Try again</button></main>
+<script nonce="${nonce}">const a=acquireVsCodeApi();document.querySelector("button").onclick=()=>a.postMessage({name:"retry"})</script></body></html>`;
+}
+
+async function showPanel() {
+  await vscode.commands.executeCommand("paceline.panel.focus");
+}
+
+/** Hand the switch to the panel, so confirmation, progress and errors look the same wherever it starts. */
+async function inPanel(command, target) {
+  const fresh = !view;
+  await showPanel();
+  for (let i = 0; i < 50 && !view; i++) await new Promise((r) => setTimeout(r, 100));
+  if (fresh) await new Promise((r) => setTimeout(r, 1500)); // let a panel that just opened finish loading
+  if (view) view.webview.postMessage({ command, target: target.id, title: target.title });
+}
+
+async function pickAgent() {
+  const project = folder();
+  if (!project) return vscode.window.showInformationMessage("Open a project folder to use Paceline.");
+  const reply = await call("targets");
+  if (reply.error) return showPanel();
+  const picked = await vscode.window.showQuickPick(
+    reply.targets.map((t) => ({ label: t.title, description: t.ready ? (t.limited ? "at its usage limit" : "ready") : t.problem, detail: t.ready ? undefined : t.fix.replace(/`/g, ""), target: t })),
+    { title: "Continue in", placeHolder: "Choose an agent. It gets everything saved so far." });
+  if (picked && picked.target.ready) inPanel("switch", picked.target);
+}
+
+// --- status bar and usage limits
+
+async function poll() {
+  const project = folder();
+  if (!project || !program()) return bar.hide();
+  const s = await call("status", { editor: true });
+  if (s.error) return bar.hide();
+  const limit = s.enabled && !s.paused && s.limited && s.limits[0];
+  const [icon, words] = !s.enabled ? ["circle-outline", "Not recording"] : s.paused ? ["debug-pause", "Paused"] : limit ? ["warning", "Limit reached"] : ["record", "Recording"];
+  bar.text = `$(${icon}) Paceline: ${words}`;
+  bar.tooltip = `${words}. Select to open Paceline.`;
+  bar.accessibilityInformation = { label: `Paceline: ${words}` };
+  bar.show();
+  if (limit) announce(limit);
+}
+
+async function announce(limit) {
+  const mark = `${limit.profile_id}:${limit.resets_at || Math.floor(limit.ts)}`, seen = context.globalState.get("announced", []);
+  if (seen.includes(mark)) return;
+  await context.globalState.update("announced", [...seen, mark].slice(-20));
+  const { targets = [] } = await call("targets");
+  const ready = targets.filter((t) => t.ready && !t.limited).slice(0, 2);
+  const words = ready.map((t) => `Continue in ${t.title}`);
+  const chosen = await vscode.window.showWarningMessage(`${NAMES[limit.harness]} reached its usage limit. Your context is saved.`, ...words, "Show Paceline");
+  if (chosen === "Show Paceline") showPanel();
+  else if (chosen) inPanel("switch", ready[words.indexOf(chosen)]);
+}
+
+function activate(c) {
+  context = c;
+  bar = vscode.window.createStatusBarItem("paceline.status", vscode.StatusBarAlignment.Right, 90);
+  bar.name = "Paceline";
+  bar.command = "paceline.open";
+  const timer = setInterval(() => { if (vscode.window.state.focused) poll(); }, 10000);
+  c.subscriptions.push(bar, { dispose: () => clearInterval(timer) },
+    vscode.window.registerWebviewViewProvider("paceline.panel", provider, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("paceline.open", showPanel), vscode.commands.registerCommand("paceline.switch", pickAgent),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => { if (view) load(view); poll(); }));
+  poll();
+  return { call, poll, state: () => ({ bar: bar.text, hasView: !!view }) }; // used by the tests
+}
+
+module.exports = { activate, deactivate() {} };

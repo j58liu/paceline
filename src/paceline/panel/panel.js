@@ -49,7 +49,8 @@ function ago(ts) {
   return "saved just now";
 }
 function say(message) { $("live").textContent = message; }
-function problem(e) {
+function problem(e, note = false) {
+  $("problem").classList.toggle("note", note);
   text("problem-text", e.error || "Paceline didn't respond.");
   $("problem-fix").replaceChildren(...withCode(e.fix || "Try again in a moment."));
   show("problem", true);
@@ -67,7 +68,7 @@ function ask(title, message, yes) {
 function draw() {
   const s = status;
   text("name", s.name);
-  const atLimit = s.enabled && !s.paused && s.limits.length > 0;
+  const atLimit = s.enabled && !s.paused && s.limited;
   const state = !s.enabled ? "off" : s.paused ? "paused" : atLimit ? "limit" : "recording";
   if ($("state").dataset.state !== state) {
     if ($("state").dataset.state !== "loading") say({ off: "Not recording", paused: "Paused", limit: "Usage limit reached", recording: "Recording" }[state]);
@@ -136,7 +137,7 @@ async function refresh(full = false) {
     const before = status;
     status = await call("status", { editor: !!editor });
     draw();
-    const changed = !before || before.root !== status.root || before.source !== status.source || before.limits.length !== status.limits.length;
+    const changed = !before || before.root !== status.root || before.source !== status.source || before.limited !== status.limited || before.limits.length !== status.limits.length;
     if (status.enabled && (full || changed)) await loadTargets();
   } catch (e) { problem(e); }
 }
@@ -156,7 +157,7 @@ async function start(target, title, extra = {}) {
     if (opened?.error) throw opened;
     $("busy").close();
     say(`${title} opened in a terminal`);
-    if (made.warnings.length) problem({ error: `${title} is open, with one thing to know.`, fix: made.warnings.join(" ") });
+    if (made.warnings.length) problem({ error: `${title} is open, with one thing to know.`, fix: made.warnings.join(" ") }, true);
     refresh();
   } catch (e) {
     $("busy").close();
@@ -164,6 +165,8 @@ async function start(target, title, extra = {}) {
     if (e.confirm) {
       if (await ask("Move to a different account?", e.error, "Move it")) start(target, title, { ...extra, confirmed: true });
     } else problem(e);
+  } finally {
+    if (busy === mine) busy = null; // the panel refreshes itself only while nothing is being moved
   }
 }
 

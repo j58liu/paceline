@@ -123,11 +123,11 @@ def _left_out(store, lineage, reached, room):
         if i == 0:
             where, args = where + " AND (ts, id) <= (?, ?)", args + [ts, event_id]
         count += store.one(f"SELECT count(*) n FROM events WHERE {where} AND kind IN ('user', 'assistant', 'tool', 'summary')", *args)["n"]
-        for e in store.db.execute(f"SELECT text FROM events WHERE {where} AND kind = 'user' ORDER BY ts DESC, id DESC", args):
+        for e in store.db.execute(f"SELECT text FROM events WHERE {where} AND kind = 'user' ORDER BY ts DESC, id DESC", args) if room > 0 else ():
             text = core.clip(e["text"], 500)
             room -= tokens(text)
             if room < 0:
-                return count, requests[::-1]
+                break
             requests.append(text)
     return count, requests[::-1]
 

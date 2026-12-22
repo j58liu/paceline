@@ -131,8 +131,8 @@ def announce_limits(store: Store, new: list) -> None:
         if last and (last["resets_at"] == mark and mark or time.time() - last["ts"] < 3600):
             continue
         store.set_meta(key, {"resets_at": mark, "ts": time.time()})
-        if time.time() - store.get_meta("editor_seen", 0) < 20:
-            continue  # the editor extension shows its own notification, with buttons
+        if time.time() - store.get_meta(f"editor_seen:{session['project_id']}", 0) < 20:
+            continue  # an editor has this project open and shows its own notification, with buttons
         others = [a.TITLE for name, a in ADAPTERS.items() if name != session["harness"] and executable(a)]
         where = f"Continue in {' or '.join(others)}: open Paceline." if others else "Open Paceline to see your options."
         notify(f"{ADAPTERS[session['harness']].TITLE} reached its limit", f"Your context is saved. {where}")

@@ -26,8 +26,9 @@ def _project(store, params):
 
 
 def _status(store, params):
-    if params.get("editor"):
-        store.set_meta("editor_seen", time.time())
+    project = store.project_for(params.get("project"))
+    if params.get("editor") and project:
+        store.set_meta(f"editor_seen:{project['id']}", time.time())
     result = core.status(store, params.get("project"))
     result["name"] = os.path.basename(result["root"]) or result["root"]
     return result

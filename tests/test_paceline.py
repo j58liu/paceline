@@ -359,6 +359,12 @@ class Switch(Case):
         self.assertIn("request 299", p.markdown())
         kept = len([t for t in p.turns])
         self.assertEqual(kept + p.left_out, 600)
+        first = self.store.one("SELECT id FROM sessions")["id"]
+        self.claude_file(*[("user", f"later {i} " + "y" * 2000) for i in range(60)], name="s2")
+        watch.catch_up(self.store, self.project)
+        self.store.db.execute("UPDATE sessions SET parent_id = ?, parent_event = 1 << 40 WHERE native_id = 's2'", (first,))
+        p = packet.build(self.store, self.project, "claude", 8000)
+        self.assertEqual(sum(t["kind"] != "tool" for t in p.turns) + p.left_out, 660, "earlier sessions count too")
         self.assertIn("Earlier requests from the person", p.header)
 
     def test_claude_session_file(self):
@@ -631,6 +637,28 @@ class Panel(Case):
         self.claude_file(Limits.limit(self, resetsAt=int(self.now) + 900))
         watch.announce_limits(self.store, watch.catch_up(self.store, self.store.project_for(self.root)))
         self.assertEqual(watch.notify.call_count, 0)
+
+    def test_an_editor_on_another_project_does_not_silence_it(self):
+        other = self.root.parent / "egret"
+        other.mkdir()
+        self.claude_file(("user", "go"))
+        self.call("enable")
+        self.call("enable", project=str(other))
+        self.call("status", project=str(other), editor=True)
+        self.now = time.time()
+        self.claude_file(Limits.limit(self, resetsAt=int(self.now) + 900))
+        watch.announce_limits(self.store, watch.catch_up(self.store, self.store.project_for(self.root)))
+        self.assertEqual(watch.notify.call_count, 1)
+
+    def test_the_panel_warns_about_the_agent_in_use(self):
+        used = {"type": "token_count", "rate_limits": {"rate_limit_reached_type": "primary", "primary": {"used_percent": 100.0, "resets_at": self.now + 60}}}
+        self.claude_file(("user", "go"), Limits.limit(self, resetsAt=self.now + 900))
+        self.assertTrue(self.call("enable") and self.call("status")["limited"])
+        self.codex_file(message("user", "continue"), message("assistant", "ok"))
+        self.assertFalse(self.call("status")["limited"], "moved on to an agent that works")
+        self.codex_file(("event_msg", used))
+        now = self.call("status")
+        self.assertEqual((now["limited"], now["limits"][0]["harness"]), (True, "codex"))
 
 
 if __name__ == "__main__":

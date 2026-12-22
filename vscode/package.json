@@ -1,0 +1,37 @@
+{
+  "name": "paceline",
+  "displayName": "Paceline",
+  "description": "Switch between AI coding agents without losing context.",
+  "version": "0.1.0",
+  "publisher": "paceline",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/j58liu/paceline" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Other"],
+  "extensionKind": ["workspace"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Paceline runs a program and reads the project's Git status." },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "viewsContainers": { "activitybar": [{ "id": "paceline", "title": "Paceline", "icon": "icon.svg" }] },
+    "views": { "paceline": [{ "id": "paceline.panel", "name": "Paceline", "type": "webview" }] },
+    "commands": [
+      { "command": "paceline.open", "title": "Show Panel", "category": "Paceline" },
+      { "command": "paceline.switch", "title": "Continue in Another Agent…", "category": "Paceline" }
+    ],
+    "configuration": {
+      "title": "Paceline",
+      "properties": {
+        "paceline.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Full path of the paceline command. Leave empty to find it automatically."
+        }
+      }
+    }
+  }
+}
