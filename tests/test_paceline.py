@@ -398,7 +398,7 @@ class Switch(Case):
         ran = []
         with mock.patch.object(core, "_foreground", side_effect=lambda a, row, args: ran.append(args) or 0):
             core.open_switch(self.store, r["switch"])
-        saved = next((home() / "packets").glob("*.md"))
+        saved = next((home() / "packets").glob("*/context.md"))
         self.assertIn(str(saved), ran[0][0])
         self.assertIn("count herons", saved.read_text())
         self.codex_file(message("user", "Read the file"), name="fresh")
@@ -427,6 +427,70 @@ class Switch(Case):
         self.record()
         with self.assertRaises(core.Problem):
             core.preview(self.store, self.project, "codex")
+
+
+class Antigravity(Case):
+    """Checked against the documented hook and MCP formats, not against a signed-in Antigravity."""
+
+    def setUp(self):
+        super().setUp()
+        self.project = self.store.enable(self.root)
+        self.log = self.home / "brain/a1/.system_generated/logs/transcript.jsonl"
+        self.log.parent.mkdir(parents=True)
+
+    def write(self, *steps, path=None):
+        with open(path or self.log, "a") as f:
+            for step in steps:
+                f.write(json.dumps({"created_at": iso(self.now), **step}) + "\n")
+
+    def hook(self, event, **data):
+        return hooks.respond(self.store, "antigravity", {"workspacePaths": [str(self.root)], "conversationId": "a1", "transcriptPath": str(self.log),
+                                                         "hookEventName": event, **data})
+
+    def test_full_transcript_is_preferred(self):
+        self.write({"step_index": 0, "type": "RUN_COMMAND", "content": "short", "truncated_fields": ["content"]})
+        self.write({"step_index": 0, "type": "RUN_COMMAND", "content": "short and the rest"}, path=self.log.with_name("transcript_full.jsonl"))
+        self.hook("SessionStart")
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(self.events(), ["short and the rest"])
+
+    def test_compacted_transcript_loses_nothing(self):
+        step = lambda i: {"step_index": i, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": f"request {i}"}
+        self.write(*map(step, range(5)))
+        self.hook("SessionStart")
+        watch.catch_up(self.store, self.project)
+        self.log.unlink()
+        self.write(*map(step, range(3, 7)))
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(self.events(), [f"request {i}" for i in range(7)])
+
+    def test_limit_from_the_stop_hook(self):
+        self.hook("Stop", terminationReason="NO_TOOL_CALL")
+        self.assertEqual(watch.active_limits(self.store), [])
+        self.hook("Stop", terminationReason="ERROR", error="RESOURCE_EXHAUSTED: quota exceeded")
+        self.assertEqual([x["harness"] for x in watch.active_limits(self.store)], ["antigravity"])
+        self.assertEqual(watch.notify.call_count, 1)
+
+    def test_switching_to_and_from(self):
+        self.claude_file(("user", "count herons"), ("assistant", [{"type": "text", "text": "Reading the file"}]))
+        watch.catch_up(self.store, self.project)
+        ran = []
+        with mock.patch.object(core, "blocker", return_value=("", "")), mock.patch.object(core, "version", return_value="1.6.1"), \
+                mock.patch.object(core, "_foreground", side_effect=lambda a, row, args: ran.append(args) or 0):
+            core.open_switch(self.store, core.prepare(self.store, self.project, "antigravity")["switch"])
+        self.assertEqual((ran[0][0], ran[0][2]), ("--add-dir", "--prompt-interactive"))
+        self.assertIn("count herons", (Path(ran[0][1]) / "context.md").read_text())
+        self.hook("SessionStart")
+        self.now = time.time() + 5
+        self.write({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "Read the file"},
+                   {"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Counted 4182"})
+        watch.catch_up(self.store, self.project)
+        back = packet.build(self.store, self.project, "codex")
+        self.assertEqual([t["text"] for t in back.turns], ["count herons", "Reading the file", "Read the file", "Counted 4182"])
+        self.assertIn("in order: Claude Code, then Antigravity.", back.header)
+
+    def test_hook_output_format(self):
+        self.assertEqual(hooks.wrap("antigravity", "SessionStart", "hi"), {"injectSteps": [{"systemMessage": {"systemMessage": "hi"}}]})
 
 
 class Profiles(Case):

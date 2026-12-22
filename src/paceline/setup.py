@@ -15,7 +15,7 @@ from .store import Store
 
 HOOK_FILES = {"claude": "settings.json", "codex": "hooks.json", "antigravity": "config/hooks.json"}
 EVENTS = {"claude": ("SessionStart", "UserPromptSubmit"), "codex": ("SessionStart", "UserPromptSubmit"),
-          "antigravity": ("SessionStart", "PreInvocation")}
+          "antigravity": ("SessionStart", "PreInvocation", "Stop")}
 
 
 def command() -> list[str]:
@@ -165,7 +165,7 @@ def changes(store: Store) -> list[dict]:
         current = _read(path)
         if with_hooks(harness, current) != current:
             out.append({"kind": "hooks", "harness": harness, "folder": profile["folder"], "path": str(path),
-                        "text": f"{who}: add two hooks to {path}"})
+                        "text": f"{who}: add {len(EVENTS[harness])} hooks to {path}"})
         if not _mcp_present(adapter, profile["folder"]):
             out.append({"kind": "mcp", "harness": harness, "folder": profile["folder"],
                         "text": f"{who}: add the Paceline MCP server, using `{adapter.COMMAND} mcp add`"})

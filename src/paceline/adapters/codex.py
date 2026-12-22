@@ -17,6 +17,7 @@ COMMAND = "codex"
 LOGIN = "codex login"
 ENV = "CODEX_HOME"
 WINDOW = 200_000
+NOTE = "The earlier conversation won't appear on screen, but Codex has it. Type \"continue\" to carry on."  # shown just before it opens
 
 _INJECTED = re.compile(r"\s*(?:<(?:environment_context|permissions instructions|user_instructions|recommended_plugins"
                        r"|turn_aborted|external_|skills?_|apps_)|# AGENTS\.md instructions)")

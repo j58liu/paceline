@@ -16,6 +16,7 @@ COMMAND = "agy"
 LOGIN = "agy login"
 ENV = ""  # no documented way to point it at another folder
 WINDOW = 200_000
+NOTE = "It reads the saved context first, then waits for you."  # shown just before it opens
 
 _LIMIT = ("RESOURCE_EXHAUSTED", "quota exceeded", "exceeded your current quota", "usage limit reached")
 
@@ -58,10 +59,12 @@ def parse(record, key):
             if isinstance(call, dict):
                 args = call.get("args") or call.get("arguments") or call.get("input") or {}
                 meta = {"name": call.get("name"), "call": call.get("id") or f"{key}:{i}"}
+                if isinstance(args, dict) and args.get("TargetFile"):
+                    meta["files"] = [args["TargetFile"]]
                 events.append(Event(f"{key}:c{i}", ts, "tool", args if isinstance(args, str) else json.dumps(args), meta))
         return events
     if "ERROR" in str(kind) or str(record.get("status")) == "ERROR":
-        if any(mark.lower() in text.lower() for mark in _LIMIT):
+        if is_limit(text):
             return [Event(key, ts, "limit", text, {"resets_at": None})]
     if source == "SYSTEM":
         return []
@@ -76,5 +79,15 @@ def signed_in(folder):
     return None if done is None else done.returncode == 0
 
 
+def is_limit(text) -> bool:
+    return any(mark.lower() in str(text or "").lower() for mark in _LIMIT)
+
+
 def create(packet, root, folder) -> dict:
-    raise Unsupported("Antigravity has no way to add history to a session.")
+    raise Unsupported("Antigravity has no documented way to add history to a session.")
+
+
+def fallback(packet_file) -> dict:
+    """Start with a prompt that points to the packet. Its folder is added so reading it needs no extra permission."""
+    prompt = f"Read {packet_file} first. It holds the context of work you are continuing. Then say in two sentences where things stand and wait."
+    return {"native_id": None, "arguments": ["--add-dir", str(Path(packet_file).parent), "--prompt-interactive", prompt]}

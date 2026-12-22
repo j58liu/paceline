@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import time
@@ -102,8 +103,8 @@ def pause(store: Store, project, on: bool) -> dict:
 
 
 def forget(store: Store, project) -> dict:
-    for packet in (home() / "packets").glob(f"{project['id']}-*.md"):
-        packet.unlink(missing_ok=True)
+    for packet in (home() / "packets").glob(f"{project['id']}-*"):
+        shutil.rmtree(packet, ignore_errors=True)
     store.forget(project["id"])
     return {"root": project["root"], "removed": True}
 
@@ -286,6 +287,7 @@ def open_switch(store: Store, switch_id: int) -> int:
     if not row:
         raise Problem(f"There is no prepared switch number {switch_id}.", "Run `paceline switch` again.")
     adapter = ADAPTERS[row["harness"]]
+    print(f"Opening {adapter.TITLE}. {adapter.NOTE if row['native'] or row['harness'] == 'antigravity' else ''}\n", flush=True)
     if row["native"]:
         started = time.monotonic()
         code = _foreground(adapter, row, json.loads(row["native"]))
@@ -294,12 +296,15 @@ def open_switch(store: Store, switch_id: int) -> int:
             return code
         issues.log(row["harness"], "The native session didn't open, so the context packet is used instead", exit_code=code, version=version(adapter))
         print(f"\n{adapter.TITLE} couldn't open the prepared session. Starting a new one with the same context.\n")
-    folder = home() / "packets"
-    folder.mkdir(mode=0o700, exist_ok=True)
-    for old in folder.iterdir():
+    packets = home() / "packets"
+    packets.mkdir(mode=0o700, exist_ok=True)
+    for old in packets.iterdir():
         if time.time() - old.stat().st_mtime > 86400:
-            old.unlink(missing_ok=True)
-    path = folder / f"{row['project_id']}-{switch_id}.md"
+            shutil.rmtree(old, ignore_errors=True)
+    # Its own folder, so an agent that is given access to it sees this packet and no other.
+    folder = packets / f"{row['project_id']}-{switch_id}"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / "context.md"
     with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         f.write(row["packet"])
     fresh = adapter.fallback(path)

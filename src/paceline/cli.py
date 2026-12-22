@@ -147,9 +147,6 @@ def cmd_switch(store, args):
         print(f"Note: {warning}")
     if args.no_open:
         return r, lambda: print(f"Ready. Open it with: {r['command']}")
-    if r["native"]:
-        print(f"Opening {r['title']}. Type \"continue\" there to carry on.\n")
-    sys.stdout.flush()
     sys.exit(core.open_switch(store, r["switch"]))
 
 
@@ -264,7 +261,7 @@ def cmd_setup(store, args):
         if len(failed) < len(planned):
             print("Done. Run `paceline uninstall` to undo this at any time.")
         if any(c["harness"] == "codex" and c["kind"] == "hooks" for c in planned):
-            print("\nOne step only you can do: open Codex, type /hooks, and trust the two Paceline hooks.\nCodex skips new hooks until you do. Recording works either way.")
+            print("\nOne step only you can do: open Codex, type /hooks, and trust Paceline's two hooks.\nCodex skips new hooks until you do. Recording works either way.")
     if not store.project_for(os.getcwd()) and sys.stdin.isatty() and not args.yes and ask(f"\nStart recording this folder now? {os.getcwd()}"):
         cmd_init(store, args)[1]()
     if store.project_for(os.getcwd()):

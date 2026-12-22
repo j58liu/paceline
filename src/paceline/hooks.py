@@ -1,10 +1,11 @@
 """Runs inside each harness at session start and on each prompt. It must be quick and must never get in the way."""
 import json
 import sys
+import time
 
 from . import core, issues, watch
 from .adapters import ADAPTERS
-from .store import Store
+from .store import Event, Store
 
 REMIND_EVERY = 5  # user turns without a state update
 LIMIT = 7000  # characters: under Claude's 10,000 and Codex's roughly 2,500 tokens
@@ -48,7 +49,11 @@ def respond(store: Store, harness: str, data: dict) -> str:
         return ""
     watch.ensure_running()
     if harness == "antigravity":
-        register(store, project, data)
+        session = register(store, project, data)
+        if session and event_name(data) == "Stop" and ADAPTERS["antigravity"].is_limit(data.get("error")):
+            limit = Event(f"stop:{time.time()}", time.time(), "limit", str(data["error"]), {"resets_at": None})
+            store.add_events(session["id"], [limit])
+            watch.announce_limits(store, [(session, limit)])
     event = event_name(data)
     if event == "SessionStart":
         return start(store, project)
@@ -57,12 +62,16 @@ def respond(store: Store, harness: str, data: dict) -> str:
     return ""
 
 
-def register(store: Store, project, data: dict) -> None:
+def register(store: Store, project, data: dict):
     """Antigravity transcripts don't name their project, so the hook is what links them."""
-    if data.get("conversationId") and data.get("transcriptPath"):
-        profile = next(p for p in store.profiles() if p["harness"] == "antigravity")
-        store.session(project["id"], "antigravity", data["conversationId"], profile_id=profile["id"],
-                      path=ADAPTERS["antigravity"].best_file(data["transcriptPath"]))
+    if not data.get("conversationId") or not data.get("transcriptPath"):
+        return None
+    profile = next(p for p in store.profiles() if p["harness"] == "antigravity")
+    session = store.session(project["id"], "antigravity", data["conversationId"], profile_id=profile["id"],
+                            path=ADAPTERS["antigravity"].best_file(data["transcriptPath"]))
+    if event_name(data) == "SessionStart":
+        store.claim(session)
+    return session
 
 
 def start(store: Store, project) -> str:

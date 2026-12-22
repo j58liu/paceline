@@ -17,6 +17,7 @@ COMMAND = "claude"
 LOGIN = "claude auth login"
 ENV = "CLAUDE_CONFIG_DIR"
 WINDOW = 200_000
+NOTE = "Type \"continue\" to carry on."  # shown just before it opens
 
 _EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _NOISE = re.compile(r"\s*<(?:local-command-|task-notification|bash-std)")

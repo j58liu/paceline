@@ -1,7 +1,7 @@
 """One module per harness. Each knows how to find sessions, parse records and start a session.
 
 Every adapter module provides:
-  TITLE, COMMAND, WINDOW, ENV, default_folder()
+  TITLE, COMMAND, LOGIN, ENV, WINDOW, NOTE, default_folder()
   files(folder, root)      transcript files that may belong to the project
   describe(path)           {"native_id", "cwd", "side", "window"} or None if it should be ignored
   parse(record, key)       list of events for one transcript record
