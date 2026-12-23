@@ -181,7 +181,8 @@ function drawTargets() {
     first = false;
     return make("li", {}, go, look, ...(t.limited ? [make("p", { textContent: "At its usage limit" })] : []));
   }));
-  text("targets-from", status.source ? `You're in ${status.source} now.` : "");
+  const carries = { smallest: "the smallest version", everything: "everything that fits" }[status.size] || "the short version";
+  text("targets-from", status.source ? `You're in ${status.source} now. A switch carries ${carries} of your context. Preview shows it and lets you change that.` : "");
   text("targets-note", !status.source ? "Nothing to carry over yet. Work with your agent as usual, then come back." : targets.length ? "" : "No other agent is available.");
 }
 

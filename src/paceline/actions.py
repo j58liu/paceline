@@ -35,6 +35,7 @@ def _status(store, params):
     result["connect"] = setup.unconnected(store)
     result["accounts"] = [p for p in core.list_profiles(store) if ":" in p["id"]]
     result["name"] = os.path.basename(result["root"]) or result["root"]
+    result["size"] = core.size_for(store)
     return result
 
 
