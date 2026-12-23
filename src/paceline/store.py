@@ -161,13 +161,12 @@ class Store:
         return new
 
     def search(self, project_id: int, query: str, limit: int = 20):
-        words = " ".join('"' + w.replace('"', '""') + '"' for w in query.split())
-        if not words:
-            return []
-        return self.all(
-            "SELECT e.id, e.ts, e.kind, s.harness, snippet(events_fts, 0, '', '', ' … ', 40) AS snippet "
-            "FROM events_fts JOIN events e ON e.id = events_fts.rowid JOIN sessions s ON s.id = e.session_id "
-            "WHERE events_fts MATCH ? AND s.project_id = ? ORDER BY rank LIMIT ?", words, project_id, limit)
+        """Events with all the words, best first. If there are none, events with any of them, so one wrong word doesn't cost another search."""
+        words = ['"' + w.replace('"', '""') + '"' for w in query.split()]
+        sql = ("SELECT e.id, e.ts, e.kind, s.harness, snippet(events_fts, 0, '', '', ' … ', 40) AS snippet "
+               "FROM events_fts JOIN events e ON e.id = events_fts.rowid JOIN sessions s ON s.id = e.session_id "
+               "WHERE events_fts MATCH ? AND s.project_id = ? ORDER BY rank LIMIT ?")
+        return words and (self.all(sql, " ".join(words), project_id, limit) or self.all(sql, " OR ".join(words), project_id, limit))
 
     def claim(self, session):
         """Link a session that just appeared to the switch that started it, when its id wasn't known in advance."""

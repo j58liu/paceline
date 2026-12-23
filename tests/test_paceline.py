@@ -250,6 +250,14 @@ class Capture(Case):
         self.assertEqual(len(self.store.search(pid, 'foo(bar)" AND')), 1)
         self.assertEqual(self.store.search(pid, "  "), [])
 
+    def test_search_prefers_all_the_words_and_settles_for_some(self):
+        self.claude_file(("user", "herons nest in March"), ("user", "egrets nest in April"))
+        core.enable(self.store, self.root)
+        found = lambda query: [r["snippet"] for r in self.store.search(self.store.project_for(self.root)["id"], query)]
+        self.assertEqual(found("herons nest"), ["herons nest in March"])
+        self.assertEqual(found("herons hatch"), ["herons nest in March"], "one wrong word shouldn't cost another search")
+        self.assertEqual(found("hatch"), [])
+
 
 class Limits(Case):
     def limit(self, **quota):
@@ -367,7 +375,7 @@ class State(Case):
                 self.assertEqual((done.returncode, done.stdout.strip()), (0, "{}"), done.stderr)
 
     def test_mcp_server(self):
-        self.claude_file(("user", "herons nest in March"), ("assistant", [{"type": "text", "text": "z" * 60_000}]))
+        self.claude_file(("user", "herons nest in March"), ("assistant", [{"type": "text", "text": "z" * 30_000 + " needle " + "z" * 30_000}]))
         watch.catch_up(self.store, self.project)
         project, calls = str(self.root), []
         call = lambda name, **a: calls.append(("tools/call", {"name": name, "arguments": {"project": project, **a}}))
@@ -375,6 +383,7 @@ class State(Case):
         call("get_state")
         call("search_history", query="nest herons")
         call("get_events", event_id=2, offset=1000)
+        call("get_events", event_id=2, find="NEEDLE")
         calls.append(("tools/call", {"name": "get_state", "arguments": {"project": str(self.home)}}))
         messages = [{"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"}]
@@ -391,8 +400,12 @@ class State(Case):
         self.assertEqual(replies[1]["goal"], "count herons")
         self.assertIn("nest", replies[2]["results"][0]["text"])
         chosen = next(e for e in replies[3]["events"] if e["id"] == 2)
-        self.assertIn("offset=21000", chosen["more"])
-        self.assertIn("isn't recording", replies[4]["error"])
+        self.assertIn("offset=7000", chosen["more"])
+        around = next(e for e in replies[4]["events"] if e["id"] == 2)
+        self.assertIn("needle", around["text"])
+        self.assertLess(len(json.dumps(replies[4])), 12_500, "a reply stays in the agent's context, so it has to be small")
+        self.assertIn("character 28501 of 60008", around["from"])
+        self.assertIn("isn't recording", replies[5]["error"])
 
     def test_nothing_is_saved_while_paused(self):
         from paceline import mcp_server

@@ -83,7 +83,7 @@ The working agent keeps the state up to date through MCP. This gives better resu
 
 If the agent never updates the state, a switch still works. The packet says that nothing was saved, and the conversation carries the context.
 
-MCP tools: `get_state`, `update_state`, `search_history`, `get_events`.
+MCP tools: `get_state`, `update_state`, `search_history`, `get_events`. A reply stays in the agent's context for the rest of its session, so each one is kept to about 3,000 tokens: a search returns 8 results unless asked for more, and `get_events` returns part of a long event, starting at a word the agent names with `find`. When no event has all the words of a search, events with any of them are returned.
 
 ## Switching
 
