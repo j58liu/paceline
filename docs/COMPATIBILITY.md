@@ -12,7 +12,7 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 | --- | --- | --- | --- |
 | Record sessions | Works | Works | Partly tested: made-up transcripts |
 | Move a conversation out | Works | Works | Partly tested: made-up transcripts |
-| Move a conversation in | Works | Works | Untested |
+| Move a conversation in | Works | Works | Works, by reading the packet |
 | Notice a usage limit | Partly tested: made-up record in the format of a real one | Partly tested: made-up record | Partly tested: made-up message |
 | Hooks | Works | Untested | Untested |
 | MCP: read and update the state | Works | Works | Partly tested: added to its config, never called |
@@ -34,6 +34,7 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 ## What was tried for real
 
 - **Cut off, then switched.** Claude Code was killed in the middle of a command and the work moved to Codex. Codex knew the goal, the ruled-out approach, the file and the interrupted command. Moving on from Codex back to Claude Code kept the goal and the reason.
+- **The short handoff.** After a 7,300-token handoff of a long session, Claude Code answered five questions about the work correctly. It then found a sixth answer, which had been left out, with `search_history`.
 - **Secrets.** A made-up token typed in a Claude Code session did not appear in Paceline's data or in the new session.
 - **Setup and uninstall** ran with the real programs in a temporary home folder. Running setup twice changed nothing the second time, and uninstall restored Codex's config file byte for byte.
 - **No open port** while the window was running.
@@ -43,10 +44,9 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 
 ### Antigravity: signed-in use
 
-- **Result:** untested. The CLI wasn't signed in, and `agy` stops at sign-in before it runs any hook.
-- **Tried:** running a prompt while signed out. Adding the MCP server works signed out.
+- **Result:** partly tested. A switch into a signed-in session works: it read the packet and described the work correctly. Recording from a signed-in session hasn't been checked.
 - **For now:** recording follows Antigravity's documentation and third-party descriptions of its transcript format. If a record looks different, `paceline issues` shows it.
-- **To test:** sign in, run `paceline setup`, work in a recorded project, then check `paceline status` and `paceline issues`.
+- **To test:** run `paceline setup`, work in a recorded project, then check `paceline status` and `paceline issues`.
 
 ### Antigravity: sessions from before setup
 

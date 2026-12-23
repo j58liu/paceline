@@ -2,7 +2,7 @@
   "name": "paceline",
   "displayName": "Paceline",
   "description": "Switch between AI coding agents without losing context.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "paceline",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/j58liu/paceline" },

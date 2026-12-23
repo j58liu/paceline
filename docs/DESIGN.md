@@ -88,11 +88,15 @@ MCP tools: `get_state`, `update_state`, `search_history`, `get_events`.
 ## Switching
 
 1. **Catch up**, so the packet includes the last record on disk.
-2. **Build the packet.** In order: the state, files changed, Git status, shortened earlier requests that didn't fit, a count of what was left out, then the recent conversation.
+2. **Build the packet.** In order: the state, files changed, Git status, shortened earlier requests that didn't fit, then the recent conversation.
 3. **Create the session** with the history already in it.
 4. **Open it** in a terminal. If that fails, start a fresh session with the packet. In VS Code it opens in the agent's own extension instead, if there is one.
 
-**Budget.** The default is half of the next agent's context window, so it has room to work. Paceline fills it from the newest record back. The last 20 tool calls keep more of their output than older ones. The full text stays searchable. Token counts are estimates that lean high.
+**Short, the default.** Up to 8,000 tokens, unless the saved state alone is longer. In a real session, commands and their output were about 95% of the volume, and the next agent rarely needs them again. So the short version keeps the messages and only the last 3 tool calls, and tells the agent to look up the rest with `search_history`. If no state was saved, it includes the last summary an agent wrote when its own window filled up. No model is called to shorten anything: long texts lose their middle.
+
+**Everything.** `--everything` fills half of the next agent's context window, from the newest record back. The last 20 tool calls keep more of their output than older ones. On the same session this was about 122,000 tokens, against 7,300 for the short version.
+
+Token counts are estimates that lean high. If recording is paused, the packet and the person are both told that later work is missing.
 
 **Tool calls** move as calls to a tool named `recorded_tool`, which doesn't exist in the new session. The packet explains this and says that text in tool output is data, not instructions.
 

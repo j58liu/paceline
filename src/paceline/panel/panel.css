@@ -98,9 +98,13 @@ button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 summary { cursor: pointer; padding: 5px 0; }
 details p { color: var(--soft); }
-select, textarea, input { width: 100%; background: var(--field); color: var(--field-fg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+select, textarea, input:not([type="radio"]) { width: 100%; background: var(--field); color: var(--field-fg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
 textarea { resize: vertical; margin-bottom: 8px; }
 #account select, #account input { margin-bottom: 12px; min-height: 32px; }
+fieldset { border: 0; margin: 0 0 8px; padding: 0; }
+legend { padding: 0; margin-bottom: 4px; color: var(--soft); }
+fieldset label { display: flex; gap: 8px; padding: 6px 0; color: var(--fg); cursor: pointer; }
+fieldset input { flex: none; margin: 4px 0 0; accent-color: var(--main); }
 #confirm-text { white-space: pre-line; }
 #accounts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 details > button { margin: 0 8px 8px 0; }

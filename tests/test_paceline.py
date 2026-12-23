@@ -15,7 +15,7 @@ from unittest import mock
 from paceline import actions, cli, core, hooks, issues, packet, setup, watch
 from paceline.adapters import claude, codex
 from paceline.redact import redact, redact_all
-from paceline.store import Store, home
+from paceline.store import Event, Store, home
 
 KEY = "sk-ant-api03-" + "Zz9" * 12
 
@@ -412,6 +412,39 @@ class Switch(Case):
         p = packet.build(self.store, self.project, "codex")
         self.assertEqual([t.get("text") or t["output"] for t in p.turns], ["count herons", "4182", "4182 herons", "(no output was recorded)"])
         self.assertEqual(p.left_out, 0)
+
+    def test_a_short_handoff_leaves_tool_output_in_the_history(self):
+        big = "x" * 3000
+        records = [("user", "count herons, never egrets")]
+        for i in range(30):
+            records += self.tool(i, big) + [("assistant", f"finished part {i}")]
+        self.record(*records)
+        short, everything = (packet.build(self.store, self.project, "codex", everything=e) for e in (False, True))
+        self.assertLessEqual(short.used, packet.SHORT)
+        self.assertLess(short.used * 3, everything.used)
+        self.assertEqual([t["name"] for t in short.turns if t["kind"] == "tool"], ["Bash"] * packet.SHORT_TOOLS)
+        said = [t["text"] for t in short.turns if t["kind"] != "tool"]
+        self.assertEqual((said[0], said[-1], len(said)), ("count herons, never egrets", "finished part 29", 31))
+        self.assertEqual(short.left_out, 30 - packet.SHORT_TOOLS)
+        self.assertIn("search_history", short.header)
+        self.assertNotIn("short version", everything.header)
+
+    def test_a_summary_stands_in_for_a_missing_state(self):
+        self.record(("user", "old"), ("assistant", "ok"))
+        source = core.source_session(self.store, self.project["id"])
+        self.store.add_events(source["id"], [Event("s1", time.time(), "summary", "We ruled out regex."), Event("u2", time.time() + 1, "user", "go on")])
+        short = packet.build(self.store, self.project, "codex")
+        self.assertIn("We ruled out regex.", short.header)
+        self.assertNotIn("We ruled out regex.", json.dumps(short.turns))
+        core.edit_state(self.store, self.project, "count herons")
+        self.assertNotIn("We ruled out regex.", packet.build(self.store, self.project, "codex").header, "the saved state is newer and shorter")
+
+    def test_a_handoff_made_while_paused_says_what_it_misses(self):
+        self.record(("user", "go"))
+        self.assertNotIn("paused", packet.build(self.store, self.project, "codex").header)
+        core.pause(self.store, self.project, True)
+        self.assertIn("Recording was paused on", packet.build(self.store, self.project, "codex").header)
+        self.assertIn("Recording is paused", core.prepare(self.store, self.project, "antigravity")["warnings"][0])
 
     def test_budget_is_respected_and_what_is_left_out_is_named(self):
         self.record(*[r for i in range(300) for r in (("user", f"request {i} " + "x" * 300), *self.tool(i, "y" * 3000))])

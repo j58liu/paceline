@@ -22,8 +22,8 @@ def ago(ts) -> str:
     return "just now" if seconds < 5 else f"{seconds} seconds ago"
 
 
-def count(n: int, noun: str) -> str:
-    return f"{n:,} {noun}{'' if n == 1 else 's'}"
+def count(n: int, noun: str, many: str = "") -> str:
+    return f"{n:,} {noun if n == 1 else many or noun + 's'}"
 
 
 def show_status(s: dict) -> None:
@@ -112,7 +112,9 @@ def show_preview(p: dict, full: bool = False) -> None:
     if p["account_change"]:
         print(f"  {p['account_change']}")
     if p["left_out"]:
-        print(f"  {count(p['left_out'], 'older event')} won't fit. The next agent can still search them.")
+        print(f"  {count(p['left_out'], 'other message or action', 'other messages and actions')} stay in Paceline. The next agent can look them up.")
+    if not p["everything"]:
+        print(f"  Add --everything to carry over about {p['sizes']['everything']:,} tokens instead.")
     if p["files"]:
         print(f"  Files changed: {', '.join(p['files'][:6])}{' …' if len(p['files']) > 6 else ''}")
     s = p["state"]
@@ -122,7 +124,7 @@ def show_preview(p: dict, full: bool = False) -> None:
 
 
 def cmd_preview(store, args):
-    r = core.preview(store, core.project_at(store, args.project), args.agent, args.budget, args.session)
+    r = core.preview(store, core.project_at(store, args.project), args.agent, args.budget, args.session, args.everything)
     return r, lambda: show_preview(r, args.full)
 
 
@@ -136,13 +138,13 @@ def cmd_edit(store, args):
 def cmd_switch(store, args):
     project = core.project_at(store, args.project)
     try:
-        r = core.prepare(store, project, args.agent, args.budget, args.session, args.yes)
+        r = core.prepare(store, project, args.agent, args.budget, args.session, args.yes, args.everything)
     except core.NeedsConfirmation as e:
         if args.json or not sys.stdin.isatty():
             raise
         if not ask(f"{e}\nContinue?"):
             return {}, lambda: print("Nothing was sent.")
-        r = core.prepare(store, project, args.agent, args.budget, args.session, True)
+        r = core.prepare(store, project, args.agent, args.budget, args.session, True, args.everything)
     if args.json:
         return r, None
     print(f"Carrying over about {r['tokens']:,} tokens from {r['source']} to {r['title']}.")
@@ -371,7 +373,8 @@ def parser() -> argparse.ArgumentParser:
     for name, run, text in (("switch", cmd_switch, "continue this work in another agent"), ("preview", cmd_preview, "show what a switch would carry over")):
         c = add(name, run, text)
         c.add_argument("agent", help="claude, codex or antigravity, or a profile such as claude:work")
-        c.add_argument("--budget", type=int, metavar="TOKENS", help="how much context to carry over (default: half the target's window)")
+        c.add_argument("--budget", type=int, metavar="TOKENS", help="carry over up to this much, instead of the short version")
+        c.add_argument("--everything", action="store_true", help="carry over everything that fits in half of the target's window. Uses far more tokens")
         c.add_argument("--session", type=int, help=argparse.SUPPRESS)
         if name == "switch":
             c.add_argument("--yes", action="store_true", help="agree to move the conversation to a different account")

@@ -294,16 +294,18 @@ def targets(store: Store, project) -> list[dict]:
     return sorted(out, key=lambda t: (not t["ready"], t["limited"]))
 
 
-def preview(store: Store, project, target: str, budget=None, session=None) -> dict:
+def preview(store: Store, project, target: str, budget=None, session=None, everything=False) -> dict:
     from . import packet
 
     profile = profile_for(store, target)
     watch.catch_up(store, project, wait=60)
-    p = packet.build(store, project, profile["harness"], budget, session)
+    p = packet.build(store, project, profile["harness"], budget, session, everything)
+    other = packet.build(store, project, profile["harness"], None, session, not everything)
     state, updated = store.state(project["id"])
     messages = sum(t["kind"] != "tool" for t in p.turns)
     return {"target": target, "title": name_of(profile), "source": p.source, "tokens": p.used, "window": p.window,
             "percent": round(100 * p.used / p.window), "account_change": account_change(store, project, profile, session), "messages": messages, "tools": len(p.turns) - messages, "left_out": p.left_out,
+            "everything": everything, "sizes": {"short": (other if everything else p).used, "everything": (p if everything else other).used},
             "state": state, "state_updated": updated or None, "files": files_touched(store, project, 60), "text": p.markdown()}
 
 
@@ -324,7 +326,7 @@ def account_change(store: Store, project, profile, session=None) -> str:
     return f"This moves the conversation from {name_of(origin)} to {name_of(profile)}, which is a different account."
 
 
-def prepare(store: Store, project, target: str, budget=None, session=None, confirmed=False) -> dict:
+def prepare(store: Store, project, target: str, budget=None, session=None, confirmed=False, everything=False) -> dict:
     """Create the target session without opening it."""
     from . import packet
 
@@ -338,7 +340,7 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     problem, fix = blocker(profile)
     if problem:
         raise Problem(problem, fix)
-    built = packet.build(store, project, profile["harness"], budget, session)
+    built = packet.build(store, project, profile["harness"], budget, session, everything)
     adapter, made = ADAPTERS[profile["harness"]], None
 
     def started(native_id, path):
@@ -357,10 +359,11 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     row = store.db.execute(
         "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))
+    paused = store.paused_since(project["id"])
     return {"switch": row.lastrowid, "title": name_of(profile), "harness": profile["harness"], "note": adapter.NOTE if made or profile["harness"] == "antigravity" else "",
             # An editor extension reads the default folder only, so another account always opens in a terminal.
             "session": made["native_id"] if made and profile["label"] == "default" else "", "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
-            "left_out": built.left_out, "warnings": made["warnings"] if made else [], "command": f"paceline open {row.lastrowid}"}
+            "left_out": built.left_out, "warnings": (made["warnings"] if made else []) + ([f"Recording is paused, so work since {stamp(paused)} wasn't carried over."] if paused else []), "command": f"paceline open {row.lastrowid}"}
 
 
 def open_switch(store: Store, switch_id: int) -> int:

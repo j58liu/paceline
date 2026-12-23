@@ -42,7 +42,7 @@ def _switch(store, params):
     project = _project(store, params)
     if params.get("goal") is not None or params.get("next_step") is not None:
         core.edit_state(store, project, params.get("goal"), params.get("next_step"))
-    return {**core.prepare(store, project, params["target"], confirmed=bool(params.get("confirmed"))), "root": project["root"]}
+    return {**core.prepare(store, project, params["target"], confirmed=bool(params.get("confirmed")), everything=bool(params.get("everything"))), "root": project["root"]}
 
 
 def _setup(store, params):
@@ -63,7 +63,7 @@ def _add_account(store, params):
 ACTIONS = {
     "status": _status,
     "targets": lambda store, p: {"targets": core.targets(store, _project(store, p))},
-    "preview": lambda store, p: core.preview(store, _project(store, p), p["target"]),
+    "preview": lambda store, p: core.preview(store, _project(store, p), p["target"], everything=bool(p.get("everything"))),
     "switch": _switch,
     "enable": lambda store, p: core.enable(store, p.get("project")),
     "pause": lambda store, p: core.pause(store, _project(store, p), bool(p.get("on"))),

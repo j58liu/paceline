@@ -116,8 +116,11 @@ class Store:
         self.db.execute("VACUUM")
         self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
+    def paused_since(self, project_id: int) -> float | None:
+        return self.one("SELECT max(start) since FROM pauses WHERE project_id = ? AND end IS NULL", project_id)["since"]
+
     def paused(self, project_id: int) -> bool:
-        return bool(self.one("SELECT 1 FROM pauses WHERE project_id = ? AND end IS NULL", project_id))
+        return self.paused_since(project_id) is not None
 
     def set_paused(self, project_id: int, on: bool):
         if on and not self.paused(project_id):

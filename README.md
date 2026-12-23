@@ -25,7 +25,7 @@ cd vscode
 npx @vscode/vsce package --no-dependencies
 ```
 
-In the Extensions view, choose **… > Install from VSIX** and pick `vscode/paceline-0.3.0.vsix`. Everything after that is a button in the Paceline side bar:
+In the Extensions view, choose **… > Install from VSIX** and pick `vscode/paceline-0.4.0.vsix`. Everything after that is a button in the Paceline side bar:
 
 1. **Install Paceline**
 2. **Connect…** shows each change to your agents' settings and asks first
@@ -56,7 +56,11 @@ When an agent reaches its limit, Paceline tells you and offers the others. It ne
 | Any other editor | `paceline app` opens the same panel in its own window |
 | Terminal or remote | `paceline` opens a menu, or run `paceline switch codex` |
 
-The new session opens in a terminal. In VS Code it opens in a tab of the Claude Code or Codex extension if you have it. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`. If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
+The new session opens in a terminal. In VS Code it opens in a tab of the Claude Code or Codex extension if you have it. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`.
+
+A switch carries a short version, usually under 8,000 tokens: the goal and decisions, the conversation, and the last few actions. The next agent looks up anything else in Paceline when it needs it. To carry everything that fits, choose **Everything that fits** in the preview or add `--everything`. That can use over 100,000 tokens of your limit on the first message.
+
+If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
 
 ## How it works
 
@@ -71,7 +75,7 @@ flowchart LR
 
 - **It records continuously.** A background process copies new records from each agent's own session files, so nothing depends on a final summary being written.
 - **It keeps the state of the work.** Goal, plan, decisions and why, ruled-out approaches, open problems and next step. The agent you are working with updates it through a local MCP server. Paceline makes no model calls of its own.
-- **It rebuilds the context.** The packet holds the state, the files changed, Git status and as much recent conversation as fits in half of the next agent's context window. The next agent can search the rest.
+- **It rebuilds the context.** The packet holds the state, the files changed, Git status and the recent conversation. The next agent can search the rest.
 
 | Agent | What is recorded | How a switch arrives |
 | --- | --- | --- |
