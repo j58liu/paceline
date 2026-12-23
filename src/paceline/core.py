@@ -310,7 +310,9 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     row = store.db.execute(
         "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))
-    return {"switch": row.lastrowid, "title": name_of(profile), "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
+    return {"switch": row.lastrowid, "title": name_of(profile), "harness": profile["harness"], "note": adapter.NOTE if made or profile["harness"] == "antigravity" else "",
+            # An editor extension reads the default folder only, so another account always opens in a terminal.
+            "session": made["native_id"] if made and profile["label"] == "default" else "", "source": built.source, "native": bool(made), "tokens": built.used, "window": built.window,
             "left_out": built.left_out, "warnings": made["warnings"] if made else [], "command": f"paceline open {row.lastrowid}"}
 
 

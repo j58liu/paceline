@@ -8,6 +8,11 @@ const path = require("path");
 
 const NAMES = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 const INSTALL = "uv tool install git+https://github.com/j58liu/paceline";
+// How to show one conversation in each agent's own extension. Codex's way isn't documented, so a terminal is always offered too.
+const CHATS = {
+  claude: { extension: "anthropic.claude-code", open: (id) => vscode.commands.executeCommand("claude-vscode.primaryEditor.open", id) },
+  codex: { extension: "openai.chatgpt", open: (id) => vscode.commands.executeCommand("vscode.openWith", vscode.Uri.from({ scheme: "openai-codex", authority: "route", path: `/local/${id}` }), "chatgpt.conversationEditor") },
+};
 let view = null, bar = null, context = null;
 
 /** Editors started from the Dock don't share the shell's PATH, so look in the usual places too. */
@@ -48,10 +53,20 @@ function terminal(name, cwd, args) {
   return { opened: true };
 }
 
-function open(p) {
+/** Show a prepared session in the agent's own extension if it has one, or else in a terminal. */
+async function open(p) {
   if (p.login) return /^[a-z]+(:[\w-]{1,30})?$/.test(p.login) ? terminal("Sign in", folder() || os.homedir(), `login ${p.login}`) : { error: "That account name isn't valid.", fix: "" };
+  const chat = CHATS[p.harness], first = (vscode.workspace.workspaceFolders || [])[0], settings = (name) => vscode.workspace.getConfiguration(name);
+  // Those extensions only show conversations that belong to the folder that is open.
+  const here = first && first.uri.scheme === "file" && real(first.uri.fsPath) === real(p.root);
+  if (chat && here && !p.terminal && /^[\w-]+$/.test(p.session || "") && vscode.extensions.getExtension(chat.extension)
+      && settings("paceline").get("openIn") !== "terminal" && !(p.harness === "claude" && settings("claudeCode").get("useTerminal"))) {
+    try { await chat.open(p.session); return { opened: true, tab: true }; } catch { /* that extension changed: use the terminal */ }
+  }
   return terminal(p.title, p.root, `open ${Number(p.switch)}`);
 }
+
+function real(f) { try { return fs.realpathSync(f); } catch { return f; } }
 
 // --- panel
 
@@ -62,7 +77,7 @@ const provider = {
     v.webview.options = { enableScripts: true, localResourceRoots: [] };
     v.webview.onDidReceiveMessage(async ({ id, name, params }) => {
       if (name === "retry") return load(v);
-      const result = name === "open" ? open(params) : await call(name, params);
+      const result = name === "open" ? await open(params) : await call(name, params);
       v.webview.postMessage({ reply: id, result });
       if (["enable", "pause", "remove"].includes(name)) poll();
     });

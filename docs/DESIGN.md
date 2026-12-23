@@ -90,7 +90,7 @@ MCP tools: `get_state`, `update_state`, `search_history`, `get_events`.
 1. **Catch up**, so the packet includes the last record on disk.
 2. **Build the packet.** In order: the state, files changed, Git status, shortened earlier requests that didn't fit, a count of what was left out, then the recent conversation.
 3. **Create the session** with the history already in it.
-4. **Open it** in a terminal. If that fails, start a fresh session with the packet.
+4. **Open it** in a terminal. If that fails, start a fresh session with the packet. In VS Code it opens in the agent's own extension instead, if there is one.
 
 **Budget.** The default is half of the next agent's context window, so it has room to work. Paceline fills it from the newest record back. The last 20 tool calls keep more of their output than older ones. The full text stays searchable. Token counts are estimates that lean high.
 
@@ -137,6 +137,8 @@ If someone signs out and into another account in the same folder, Paceline can't
 The person has just been interrupted, so the main path is two steps: see the alert, choose where to continue.
 
 Nothing in the side bar needs a typed command once Paceline is installed. Connecting, signing in, adding an account and switching are all buttons. The page can only ask for a named action, and Paceline works out the settings changes itself, so the page can't send its own.
+
+**Tabs.** A prepared session opens in the Claude Code or Codex extension if it is installed, the project is the open folder, and it belongs to the default account, because those extensions read the default config folder only. Anything else opens in a terminal, and the panel always offers the terminal as a second choice. The setting `paceline.openIn` turns tabs off.
 
 There is one panel, written once in plain HTML, CSS and JavaScript. VS Code hosts it in the side bar, and `paceline app` hosts it in a window. The terminal menu uses plain numbered choices, so it works over SSH and with screen readers. All of them call the same functions in `core.py`.
 

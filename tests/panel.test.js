@@ -154,3 +154,55 @@ test("an account is added, then signed in to", async () => {
   assert.deepEqual(p.sent("add_account").map((a) => [a.agent, a.name]), [["claude", "work"]]);
   assert.deepEqual(p.sent("open").map((a) => a.login), ["claude:work"]);
 });
+
+test("a switch that opened in a tab can be opened in a terminal instead", async () => {
+  const p = await panel((n, a) => (n === "status" ? status("/A") : n === "targets" ? target(true) : n === "switch" ? { switch: 1, root: "/A", title: "Codex", harness: "codex", session: "s1", note: "Codex has it all.", warnings: [] } : n === "open" ? { opened: true, tab: !a.terminal } : {}));
+  p.page.targets.kids[0].kids[0].onclick();
+  await wait();
+  assert.match(p.page["problem-text"].textContent, /open in a new tab/);
+  assert.match(words(p.page["problem-fix"]), /^Codex has it all\.$/);
+  p.page["problem-more"].onclick();
+  await wait();
+  assert.deepEqual(p.sent("open").map((a) => [a.session, a.terminal]), [["s1", false], ["s1", true]]);
+  assert.match(p.page["problem-text"].textContent, /open in a terminal/);
+  assert.equal(p.page["problem-more"].hidden, true);
+});
+
+test("the extension opens a switch in the agent's own tab, or a terminal when it can't", async () => {
+  const ran = [], typed = [], replies = [];
+  let installed = true, choice = "extension", broken = false, view, receive;
+  const home = fs.realpathSync(require("node:os").tmpdir());
+  const code = {
+    workspace: { getConfiguration: () => ({ get: (k) => ({ path: "/bin/pace line", openIn: choice }[k]) }), workspaceFolders: [{ uri: { scheme: "file", fsPath: home } }], onDidChangeWorkspaceFolders() {} },
+    window: { state: { focused: false }, createStatusBarItem: () => ({ show() {}, hide() {} }), onDidChangeWindowState() {}, registerWebviewViewProvider: (_, p) => { view = p; }, createTerminal: () => ({ show() {}, sendText: (s) => typed.push(s) }) },
+    commands: { registerCommand() {}, executeCommand: async (...a) => { if (broken) throw new Error("gone"); ran.push(a); } }, StatusBarAlignment: { Right: 1 },
+    extensions: { getExtension: () => installed || undefined }, Uri: { from: (u) => `${u.scheme}://${u.authority}${u.path}` },
+  };
+  const child_process = { execFile: (_, args, options, done) => ({ stdin: { on() {}, end: () => done(null, "{}") } }) };
+  const load = Module._load, every = global.setInterval, file = path.join(root, "vscode/extension.js");
+  Module._load = (name, ...rest) => ({ vscode: code, child_process }[name] || load(name, ...rest));
+  global.setInterval = () => 0;
+  delete require.cache[file];
+  try {
+    require(file).activate({ subscriptions: [], globalState: { get: (k, or) => or, update: async () => {} } });
+    await view.resolveWebviewView({ onDidDispose() {}, webview: { onDidReceiveMessage: (f) => { receive = f; }, postMessage: (m) => replies.push(m.result) } });
+    const open = (more) => receive({ id: 1, name: "open", params: { switch: 7, root: home, title: "Codex", harness: "codex", session: "abc-1", ...more } });
+    await open();
+    await open({ harness: "claude" });
+    assert.deepEqual(ran, [["vscode.openWith", "openai-codex://route/local/abc-1", "chatgpt.conversationEditor"], ["claude-vscode.primaryEditor.open", "abc-1"]]);
+    assert.deepEqual([replies.every((r) => r.tab), typed.length], [true, 0]);
+    for (const more of [{ session: "" }, { terminal: true }, { root: "/elsewhere" }, { harness: "antigravity" }]) await open(more);
+    installed = false; await open(); installed = true;
+    choice = "terminal"; await open(); choice = "extension";
+    broken = true; await open();
+    assert.deepEqual([ran.length, typed], [2, Array(7).fill("'/bin/pace line' open 7")]);
+    await open({ login: "claude:work" });
+    assert.equal(typed.at(-1), "'/bin/pace line' login claude:work");
+    await open({ login: "claude; rm -rf ~" });
+    assert.match(replies.at(-1).error, /isn't valid/);
+    assert.equal(typed.length, 8);
+  } finally {
+    Module._load = load;
+    global.setInterval = every;
+  }
+});

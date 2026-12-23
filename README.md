@@ -33,11 +33,11 @@ When an agent reaches its limit, Paceline tells you and offers the others. It ne
 
 | Where you work | What to use |
 | --- | --- |
-| VS Code | Choose **Continue in Codex** in the notification, or open the Paceline panel in the side bar |
+| VS Code | Choose **Continue in Codex** in the notification, or choose an agent in the Paceline side bar |
 | Any other editor | `paceline app` opens the same panel in its own window |
 | Terminal or remote | `paceline` opens a menu, or run `paceline switch codex` |
 
-The new session opens in a terminal. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`. If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
+The new session opens in a terminal. In VS Code it opens in a tab of the Claude Code or Codex extension if you have it. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`. If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
 
 The VS Code extension isn't in the marketplace yet. To install it from a copy of this repository:
 

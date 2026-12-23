@@ -48,8 +48,11 @@ function ago(ts) {
   return "saved just now";
 }
 function say(message) { $("live").textContent = message; }
-function problem(e, note = false) {
+/** Something to tell the person. As a note it isn't an error. more is an extra button: [label, what it does]. */
+function problem(e, note = false, more = null) {
   lostTouch = false;
+  show("problem-more", !!more);
+  if (more) { text("problem-more", more[0]); $("problem-more").onclick = () => { show("problem", false); more[1](); }; }
   $("problem").classList.toggle("note", note);
   text("problem-text", e.error || "Paceline didn't respond.");
   $("problem-fix").replaceChildren(...withCode(e.fix || "Try again in a moment."));
@@ -190,11 +193,8 @@ async function start(target, title, extra = {}) {
   try {
     const made = await call("switch", { target, ...extra });
     if (busy !== mine) return; // cancelled while it was being prepared
-    const opened = await send("open", { switch: made.switch, root: made.root, title: made.title });
-    if (opened?.error) throw opened;
+    await openMade(made);
     $("busy").close();
-    say(`${title} opened in a terminal`);
-    if (made.warnings.length) problem({ error: `${title} is open, with one thing to know.`, fix: made.warnings.join(" ") }, true);
     refresh();
   } catch (e) {
     $("busy").close();
@@ -205,6 +205,13 @@ async function start(target, title, extra = {}) {
   } finally {
     if (busy === mine) busy = null; // the panel refreshes itself only while nothing is being moved
   }
+}
+
+async function openMade(made, terminal = false) {
+  const opened = await send("open", { switch: made.switch, root: made.root, title: made.title, harness: made.harness, session: made.session, terminal });
+  if (opened?.error) throw opened;
+  const again = opened?.tab && ["Open in a terminal instead", () => openMade(made, true).catch(problem)];
+  problem({ error: `${made.title} is open in ${opened?.tab ? "a new tab" : "a terminal"}.`, fix: [made.note, ...made.warnings].filter(Boolean).join(" ") }, true, again);
 }
 
 async function signIn(id, title) {

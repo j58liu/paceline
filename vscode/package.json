@@ -30,6 +30,13 @@
           "default": "",
           "scope": "machine",
           "description": "Full path of the paceline command. Leave empty to find it automatically."
+        },
+        "paceline.openIn": {
+          "type": "string",
+          "enum": ["extension", "terminal"],
+          "enumDescriptions": ["In the agent's own VS Code extension if it is installed, otherwise in a terminal.", "Always in a terminal."],
+          "default": "extension",
+          "description": "Where the agent opens when you continue in it."
         }
       }
     }

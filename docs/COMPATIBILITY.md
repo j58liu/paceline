@@ -22,7 +22,9 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 | Interface | Result |
 | --- | --- |
 | Terminal menu | Works |
-| VS Code: panel, status bar, limit notification | Works. The agent itself was replaced by a stand-in |
+| VS Code: panel, status bar, limit notification | Works. For the notification, the agent itself was replaced by a stand-in |
+| VS Code: opening a switch in the Claude Code extension's tab | Works with version 2.1.354 |
+| VS Code: opening a switch in the Codex extension's tab | Partly tested with version 26.1218: it opens the right conversation, but nobody asked it a question there |
 | VS Code: sign-in and add account buttons | Partly tested: up to the agent's own sign-in |
 | `paceline app` window | Works |
 | Desktop notification on macOS | Partly tested: macOS accepted it, but nobody confirmed seeing it |
@@ -61,8 +63,8 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 
 ### Codex: earlier conversation not shown
 
-- **Result:** after a switch, Codex's screen starts empty even though Codex has the history.
-- **For now:** Paceline says so just before it opens.
+- **Result:** after a switch, Codex's screen starts empty even though Codex has the history. Its VS Code tab does the same.
+- **For now:** Paceline says so when it opens.
 
 ### Codex: the chosen model may not be available
 
@@ -73,9 +75,10 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 
 - **Result:** partly tested. A prepared session resumed and answered correctly without the interactive screen (`claude --print --resume`). On screen it was tested only as far as the question about trusting the folder.
 
-### Switching inside the Claude Code or Codex editor panels
+### Opening in the Claude Code or Codex extension
 
-- **Result:** not built. A switch opens in a terminal.
+- **Result:** works for the default account when the project is the open folder. Extra accounts and other cases open in a terminal.
+- **Risk:** neither extension documents this for other extensions, so an update can break it. The panel offers **Open in a terminal instead** each time.
 
 ### Content that can't move
 

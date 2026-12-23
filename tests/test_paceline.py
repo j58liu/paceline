@@ -911,6 +911,14 @@ class Buttons(Case):
             with mock.patch.object(core, "executable", return_value=None):
                 self.assertFalse(any(t["sign_in"] for t in self.call("targets")["targets"]))
 
+    def test_only_the_default_account_can_open_in_an_editor_tab(self):
+        self.codex_file(message("user", "go"))
+        self.call("enable")
+        self.call("add_account", agent="claude", name="work")
+        first = self.call("switch", target="claude")
+        self.assertEqual((first["harness"], first["session"]), ("claude", self.store.one("SELECT native_id FROM switches WHERE id = ?", first["switch"])["native_id"]))
+        self.assertEqual(self.call("switch", target="claude:work", confirmed=True)["session"], "")
+
 
 if __name__ == "__main__":
     unittest.main()
