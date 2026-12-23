@@ -239,6 +239,7 @@ async function start(target, title, extra = {}) {
 async function openMade(made, terminal = false) {
   const opened = await send("open", { switch: made.switch, root: made.root, title: made.title, harness: made.harness, session: made.session, terminal });
   if (opened?.error) throw opened;
+  await call("opened", { switch: made.switch, project: made.root }); // the new session has nothing recorded yet, so this is how the panel knows
   const again = opened?.tab && ["Open in a terminal instead", () => openMade(made, true).catch(problem)];
   problem({ error: `${made.title} is open in ${opened?.tab ? "a new tab" : "a terminal"}.`, fix: [made.note, ...made.warnings].filter(Boolean).join(" ") }, true, again);
 }

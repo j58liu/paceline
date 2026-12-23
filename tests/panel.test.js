@@ -39,6 +39,7 @@ test("the panel keeps refreshing after a switch", async () => {
   p.page.targets.kids[0].kids[0].onclick();
   await wait();
   assert.equal(p.sent("open").length, 1);
+  assert.deepEqual(p.sent("opened").map((a) => a.switch), [1], "so the panel can show the agent that was just opened");
   const before = p.sent("status").length;
   await p.ticks(3);
   assert.equal(p.sent("status").length, before + 3);

@@ -25,7 +25,7 @@ cd vscode
 npx @vscode/vsce package --no-dependencies
 ```
 
-In the Extensions view, choose **… > Install from VSIX** and pick `vscode/paceline-0.5.0.vsix`. Everything after that is a button in the Paceline side bar:
+In the Extensions view, choose **… > Install from VSIX** and pick `vscode/paceline-0.5.1.vsix`. Everything after that is a button in the Paceline side bar:
 
 1. **Install Paceline**
 2. **Connect…** shows each change to your agents' settings and asks first

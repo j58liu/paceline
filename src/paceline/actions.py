@@ -66,6 +66,7 @@ ACTIONS = {
     "targets": lambda store, p: {"targets": core.targets(store, _project(store, p))},
     "preview": lambda store, p: core.preview(store, _project(store, p), p["target"], size=p.get("size")),
     "switch": _switch,
+    "opened": lambda store, p: core.mark_opened(store, int(p["switch"]), _project(store, p)["id"]) or {},
     "enable": lambda store, p: core.enable(store, p.get("project")),
     "pause": lambda store, p: core.pause(store, _project(store, p), bool(p.get("on"))),
     "remove": lambda store, p: core.forget(store, _project(store, p)),

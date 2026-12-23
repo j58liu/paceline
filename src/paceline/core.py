@@ -112,15 +112,30 @@ def forget(store: Store, project) -> dict:
         shutil.rmtree(packet, ignore_errors=True)
     with watch.lock(f"project-{project['id']}", 60):  # not while its history is still being read
         store.forget(project["id"])
+    store.db.execute("DELETE FROM meta WHERE key = ?", (f"opened:{project['id']}",))  # a later project can get the same number
     return {"root": project["root"], "removed": True}
 
 
 def source_session(store: Store, project_id: int):
-    """The conversation the person was last in."""
+    """The conversation with the newest recorded message, which is what a switch carries over."""
     return store.one(
-        "SELECT s.* FROM sessions s JOIN events e ON e.session_id = s.id "
+        "SELECT s.*, e.ts last FROM sessions s JOIN events e ON e.session_id = s.id "
         "WHERE s.project_id = ? AND s.side = 0 AND e.kind IN ('user', 'assistant', 'limit') "
         "ORDER BY e.ts DESC, e.id DESC LIMIT 1", project_id)
+
+
+def mark_opened(store: Store, switch_id: int, project_id: int | None = None) -> None:
+    """Remember where the person went. The session they opened has nothing recorded yet, so nothing else says so."""
+    row = store.one("SELECT project_id, profile_id FROM switches WHERE id = ?", switch_id)
+    if row and project_id in (None, row["project_id"]):
+        store.set_meta(f"opened:{row['project_id']}", {"profile": row["profile_id"], "ts": time.time()})
+
+
+def current_profile(store: Store, project_id: int):
+    """The account the person is in: the one they last switched to, unless another conversation was used after that."""
+    source, opened = source_session(store, project_id), store.get_meta(f"opened:{project_id}")
+    profile = opened["profile"] if opened and (not source or opened["ts"] > source["last"]) else source and source["profile_id"]
+    return store.one("SELECT * FROM profiles WHERE id = ?", profile) if profile else None
 
 
 def status(store: Store, cwd=None) -> dict:
@@ -139,13 +154,13 @@ def status(store: Store, cwd=None) -> dict:
                       "FROM sessions s JOIN events e ON e.session_id = s.id WHERE s.project_id = ? AND s.side = 0", project["id"])
     state, updated = store.state(project["id"])
     source = source_session(store, project["id"])
-    account = source and store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
+    account = current_profile(store, project["id"])
     out.update(paused=store.paused(project["id"]), sessions=counts["sessions"], events=counts["events"],
                counts={k: kinds[k] or 0 for k in kinds.keys()}, recent=recent(store, project),
                saved=counts["saved"], state=state, state_updated=updated or None, now=time.time(),
                source=name_of(account) if account else ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
     # Only the agent in use calls for a switch. After moving on, an earlier agent's limit is just a detail.
-    used = source and source["profile_id"]
+    used = account and account["id"]
     out["limits"] = sorted(watch.active_limits(store), key=lambda x: x["profile_id"] != used)
     out["limited"] = any(x["profile_id"] == used for x in out["limits"])
     return out
@@ -277,13 +292,12 @@ def blocker(profile) -> tuple[str, str]:
 
 def targets(store: Store, project) -> list[dict]:
     """Where the person could continue, best choices first."""
-    source = source_session(store, project["id"])
+    here = current_profile(store, project["id"])
     limited = {x["profile_id"] for x in watch.active_limits(store)}
-    here = source["harness"] if source else None
-    limit_here = bool(source and source["profile_id"] in limited)
-    profiles = [p for p in store.profiles() if not (source and p["id"] == source["profile_id"])
+    limit_here = bool(here and here["id"] in limited)
+    profiles = [p for p in store.profiles() if not (here and p["id"] == here["id"])
                 # At a limit, only offer a different service. Another account can still be named explicitly.
-                and not (limit_here and p["harness"] == here)]
+                and not (limit_here and p["harness"] == here["harness"])]
     with ThreadPoolExecutor(max_workers=4) as pool:
         blocked = list(pool.map(blocker, profiles))
     out = []
@@ -385,6 +399,7 @@ def open_switch(store: Store, switch_id: int) -> int:
     if not row:
         raise Problem(f"There is no prepared switch number {switch_id}.", "Run `paceline switch` again.")
     adapter = ADAPTERS[row["harness"]]
+    mark_opened(store, switch_id)
     print(f"Opening {adapter.TITLE}. {adapter.NOTE if row['native'] or row['harness'] == 'antigravity' else ''}\n", flush=True)
     if row["native"]:
         started = time.monotonic()

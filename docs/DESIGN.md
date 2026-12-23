@@ -114,6 +114,8 @@ Token counts are estimates. If recording is paused, the packet and the person ar
 | Codex | `thread/start` and `thread/inject_items` through `codex app-server`, then `codex resume` | A first prompt that points to the packet |
 | Antigravity | Not possible: no documented way to add history | A first prompt that points to the packet |
 
+**Which agent is in use.** Normally it is the one with the newest recorded message. A session that was just opened by a switch has none, because the history carried into it is deliberately not recorded again. So Paceline also notes each switch when it opens, and treats that agent as the one in use until a newer message is recorded somewhere else. Without this, the panel kept showing the earlier agent until the first message, and for as long as recording was paused.
+
 ## Limits
 
 | Agent | How a limit is recognised |

@@ -635,6 +635,28 @@ class Switch(Case):
         watch.catch_up(self.store, self.project)
         self.assertEqual(sorted(ids()), ["antigravity", "codex"])
 
+    def test_the_agent_just_switched_to_is_the_one_in_use(self):
+        self.record(("user", "count herons"), ("assistant", "ok"))
+        self.store.db.execute("INSERT INTO profiles(harness, label, folder) VALUES ('claude', 'personal', ?)", (str(self.home / ".claude-personal"),))
+        now = lambda: (core.status(self.store, self.root)["source"], sorted(t["id"] for t in core.targets(self.store, self.project)))
+        self.assertEqual(now(), ("Claude Code", ["antigravity", "claude:personal", "codex"]))
+        core.pause(self.store, self.project, True)  # as when this was reported: nothing new is recorded, so only the switch itself can say
+        made = core.prepare(self.store, self.project, "claude:personal", confirmed=True)
+        self.assertEqual(now()[0], "Claude Code", "prepared, but not opened yet")
+        self.assertEqual(actions.call(self.store, "opened", {"project": str(self.root), "switch": made["switch"]}), {})
+        self.assertEqual(now(), ("Claude Code (personal)", ["antigravity", "claude", "codex"]))
+        core.pause(self.store, self.project, False)
+        self.now = time.time() + 200
+        self.claude_file(("user", "back here"))
+        watch.catch_up(self.store, self.project)
+        self.assertEqual(now()[0], "Claude Code", "the person went back and typed there")
+        with mock.patch.object(core, "_foreground", return_value=0), contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch("time.time", return_value=self.now + 50):  # after the made-up message above
+            core.open_switch(self.store, core.prepare(self.store, self.project, "codex")["switch"])
+        self.assertEqual(now()[0], "Codex", "opened from a terminal")
+        core.forget(self.store, self.project)
+        self.assertIsNone(self.store.get_meta(f"opened:{self.project['id']}"))
+
     def test_nothing_to_carry_over(self):
         self.record()
         with self.assertRaises(core.Problem):
