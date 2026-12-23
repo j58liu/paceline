@@ -32,7 +32,8 @@ if (editor) {
 function text(id, value) { if ($(id).textContent !== value) $(id).textContent = value; }
 function show(id, on) { $(id).hidden = !on; }
 function make(tag, props, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
+  const { icon, ...rest } = props, node = Object.assign(document.createElement(tag), rest);
+  if (icon) node.dataset.icon = icon;
   node.append(...children);
   return node;
 }
@@ -105,6 +106,7 @@ function draw() {
   text("next", s.state.next_step || "Not saved yet");
   drawLists(s.state);
   text("pause", s.paused ? "Record again" : "Pause recording");
+  $("pause").dataset.icon = s.paused ? "record" : "pause";
   text("folder", s.root);
   text("counts", `${plural(s.events, "event")} from ${plural(s.sessions, "session")}`);
 }
@@ -124,7 +126,7 @@ function drawAccounts(accounts) {
   if ($("accounts").dataset.key === key) return;
   $("accounts").dataset.key = key;
   $("accounts").replaceChildren(...accounts.map((a) => {
-    const button = make("button", { type: "button", textContent: "Remove…" });
+    const button = make("button", { type: "button", icon: "close", textContent: "Remove…" });
     button.setAttribute("aria-label", `Remove ${a.title}`);
     button.onclick = async () => {
       if (await ask(`Remove ${a.title}?`, `Paceline stops using this account. Its folder, ${a.folder}, and its sign-in stay as they are.`, "Remove"))
@@ -141,13 +143,13 @@ function drawTargets() {
   let first = true;
   $("targets").replaceChildren(...targets.map((t) => {
     if (!t.ready && t.sign_in) {
-      const button = make("button", { type: "button", textContent: "Sign in…", onclick: () => signIn(t.id, t.title) });
+      const button = make("button", { type: "button", icon: "sign-in", textContent: "Sign in…", onclick: () => signIn(t.id, t.title) });
       button.setAttribute("aria-label", `Sign in to ${t.title}`);
       return make("li", {}, make("p", { textContent: t.problem }), button);
     }
     if (!t.ready) return make("li", {}, make("p", {}, ...withCode(`${t.problem} ${t.fix}`)));
-    const go = make("button", { type: "button", className: first ? "main" : "", textContent: t.title, onclick: () => start(t.id, t.title) });
-    const look = make("button", { type: "button", textContent: "Preview", onclick: () => preview(t.id) });
+    const go = make("button", { type: "button", icon: t.id.split(":")[0], className: first ? "main" : "", textContent: t.title, onclick: () => start(t.id, t.title) });
+    const look = make("button", { type: "button", icon: "preview", textContent: "Preview", onclick: () => preview(t.id) });
     look.setAttribute("aria-label", `Preview what moves to ${t.title}`);
     go.classList.add("go");
     first = false;

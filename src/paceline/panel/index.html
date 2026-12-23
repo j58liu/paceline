@@ -20,7 +20,7 @@
     <strong id="problem-text"></strong>
     <p id="problem-fix"></p>
     <div class="row">
-      <button id="problem-more" type="button" hidden></button>
+      <button id="problem-more" type="button" data-icon="terminal" hidden></button>
       <button id="problem-close" type="button">Close</button>
     </div>
   </section>
@@ -28,14 +28,14 @@
   <section id="connect" aria-labelledby="connect-title" hidden>
     <h2 id="connect-title">Connect your agents</h2>
     <p id="connect-text"></p>
-    <button id="connect-go" type="button">Connect…</button>
+    <button id="connect-go" type="button" data-icon="connect">Connect…</button>
   </section>
 
   <section id="off" hidden>
     <p>Paceline isn't recording this project.</p>
     <p>Once it is, you can move your work to another coding agent without explaining it again. Everything stays on this computer.</p>
-    <button id="enable" type="button" class="main">Start recording this project</button>
-    <button id="choose" type="button" hidden>Choose another folder…</button>
+    <button id="enable" type="button" class="main" data-icon="record">Start recording this project</button>
+    <button id="choose" type="button" data-icon="folder" hidden>Choose another folder…</button>
   </section>
 
   <div id="on" hidden>
@@ -49,7 +49,7 @@
       <p id="targets-from"></p>
       <ul id="targets"></ul>
       <p id="targets-note"></p>
-      <button id="add" type="button">Add another account…</button>
+      <button id="add" type="button" data-icon="add">Add another account…</button>
     </section>
 
     <section aria-labelledby="context-title">
@@ -62,14 +62,14 @@
     </section>
 
     <section>
-      <button id="pause" type="button">Pause recording</button>
+      <button id="pause" type="button" data-icon="pause">Pause recording</button>
       <details>
         <summary>More</summary>
         <p id="folder"></p>
         <p id="counts"></p>
         <ul id="accounts" aria-label="Added accounts"></ul>
-        <button id="disconnect" type="button">Disconnect from your agents…</button>
-        <button id="remove" type="button">Delete this project's data…</button>
+        <button id="disconnect" type="button" data-icon="disconnect">Disconnect from your agents…</button>
+        <button id="remove" type="button" data-icon="delete">Delete this project's data…</button>
       </details>
     </section>
   </div>

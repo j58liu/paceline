@@ -12,7 +12,8 @@ function element() {
   const e = {
     textContent: "", hidden: false, dataset: {}, value: "", returnValue: "", open: false, disabled: false, kids: [],
     classList: { toggle() {}, add() {} }, setAttribute() {}, append: (...k) => e.kids.push(...k), replaceChildren: (...k) => { e.kids = k; },
-    reset() {}, showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
+    reset() {},
+ showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
     close(value) { if (!e.open) return; e.open = false; if (value !== undefined) e.returnValue = value; (listeners.close || []).splice(0).forEach((f) => f()); },
   };
   return e;

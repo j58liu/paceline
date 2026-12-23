@@ -55,7 +55,7 @@ section { margin-top: 20px; }
 #limit p, #problem p { margin: 4px 0 0; }
 ul { list-style: none; margin: 0; padding: 0; }
 #targets li { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-#targets li .main { flex: 1 1 10rem; }
+#targets li .go { flex: 1 1 7rem; }
 #targets li p { flex-basis: 100%; margin: 0; color: var(--soft); }
 #targets-note:empty, #targets-from:empty { display: none; }
 dl { margin: 0; }
@@ -66,6 +66,23 @@ dd { margin: 0 0 8px; }
 button, select, textarea, input { font: inherit; }
 button { min-height: 32px; padding: 5px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--plain); color: var(--plain-fg); cursor: pointer; }
 button.main { border-color: transparent; background: var(--main); color: var(--main-fg); font-weight: 600; }
+/* Icons are drawn by the page itself, because its content policy allows no images. Every button also has words. */
+button[data-icon] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button[data-icon]::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; clip-path: var(--icon); forced-color-adjust: none; }
+[data-icon="claude"] { --icon: path("M7.05 1.20 8.95 1.20 8.95 14.80 7.05 14.80zM13.41 3.78 14.36 5.42 2.59 12.22 1.64 10.58zM14.36 10.58 13.41 12.22 1.64 5.42 2.59 3.78z"); }
+[data-icon="codex"] { --icon: path("M2 3.5 3.2 2.3 8.9 8l-5.7 5.7L2 12.5 6.5 8zM8.5 12H14v1.7H8.5z"); }
+[data-icon="antigravity"] { --icon: path("M8 1.5 13.5 8H10v6.5H6V8H2.5z"); }
+[data-icon="preview"] { --icon: path(evenodd, "M8 3C4.5 3 1.9 5.2.8 8c1.1 2.8 3.7 5 7.2 5s6.1-2.2 7.2-5C14.1 5.2 11.5 3 8 3zM8 4.5c2.6 0 4.6 1.5 5.6 3.5-1 2-3 3.5-5.6 3.5S3.4 10 2.4 8c1-2 3-3.5 5.6-3.5zM8 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"); }
+[data-icon="sign-in"] { --icon: path("M9 1.5h5v13H9V13h3.5V3H9zM6.5 4.4 10.1 8l-3.6 3.6-1.1-1.1 1.8-1.7H1.5V7.2h5.7L5.4 5.5z"); }
+[data-icon="add"] { --icon: path("M6 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM1 14c0-2.8 2.2-4.6 5-4.6s5 1.8 5 4.6zM12 3.5h1.5v2h2V7h-2v2H12V7h-2V5.5h2z"); }
+[data-icon="connect"] { --icon: path("M5 1h1.6v4H5zM9.4 1H11v4H9.4zM3.5 5h9v3a4.5 4.5 0 0 1-3.7 4.4V15H7.2v-2.6A4.5 4.5 0 0 1 3.5 8z"); }
+[data-icon="disconnect"] { --icon: path(evenodd, "M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zM8 2.5a5.5 5.5 0 0 1 4.3 8.9L4.6 3.7A5.5 5.5 0 0 1 8 2.5zM3.7 4.6l7.7 7.7A5.5 5.5 0 0 1 3.7 4.6z"); }
+[data-icon="record"] { --icon: path("M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3z"); }
+[data-icon="pause"] { --icon: path("M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"); }
+[data-icon="folder"] { --icon: path("M1.5 3h5L8 4.5h6.5V13h-13z"); }
+[data-icon="delete"] { --icon: path(evenodd, "M5.5 1.5h5l.5 1.2h3v1.5H2V2.7h3zM3 5h10l-.7 9.5H3.7zM5.8 6.5h1.1v6.4H5.8zM9.1 6.5h1.1v6.4H9.1z"); }
+[data-icon="close"] { --icon: path("M3.5 2.4 8 6.9l4.5-4.5 1.1 1.1L9.1 8l4.5 4.5-1.1 1.1L8 9.1l-4.5 4.5-1.1-1.1L6.9 8 2.4 3.5z"); }
+[data-icon="terminal"] { --icon: path(evenodd, "M1 2.5h14v11H1zM2.5 4v8h11V4zM3.9 5.2 6.7 8l-2.8 2.8-1-1L4.7 8 2.9 6.2zM7.5 9.5H12V11H7.5z"); }
 button:hover { filter: brightness(1.08); }
 button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
