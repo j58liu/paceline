@@ -58,7 +58,15 @@ When an agent reaches its limit, Paceline tells you and offers the others. It ne
 
 The new session opens in a terminal. In VS Code it opens in a tab of the Claude Code or Codex extension if you have it. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`.
 
-A switch carries a short version, usually under 8,000 tokens: the goal and decisions, the conversation, and the last few actions. The next agent looks up anything else in Paceline when it needs it. To carry everything that fits, choose **Everything that fits** in the preview or add `--everything`. That can use over 100,000 tokens of your limit on the first message.
+A switch carries a short version, usually under 8,000 tokens: the goal and decisions, the conversation, and the last few actions. The next agent looks up anything else in Paceline when it needs it. You can change how much is carried in the preview, or with `--size`:
+
+| Size | What moves | Tokens |
+| --- | --- | --- |
+| `smallest` | The goal and decisions, your own messages and the last reply | About 2,000 |
+| `short` | Also the agent's replies and the last few actions | Up to 8,000 |
+| `everything` | Also earlier commands and their output, as much as fits in half of the next agent's window | Often over 100,000 |
+
+Paceline remembers the size you chose and uses it next time.
 
 If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
 

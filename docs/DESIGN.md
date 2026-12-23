@@ -94,9 +94,13 @@ MCP tools: `get_state`, `update_state`, `search_history`, `get_events`.
 
 **Short, the default.** Up to 8,000 tokens, unless the saved state alone is longer. In a real session, commands and their output were about 95% of the volume, and the next agent rarely needs them again. So the short version keeps the messages and only the last 3 tool calls, and tells the agent to look up the rest with `search_history`. If no state was saved, it includes the last summary an agent wrote when its own window filled up. No model is called to shorten anything: long texts lose their middle.
 
-**Everything.** `--everything` fills half of the next agent's context window, from the newest record back. The last 20 tool calls keep more of their output than older ones. On the same session this was about 122,000 tokens, against 7,300 for the short version.
+**Smallest.** Up to 2,000 tokens: the state or a shorter piece of that summary, the person's own messages, and the agent's last reply. It leaves out Git status, because the next agent can ask Git. On a real session it answered the same six questions as the short version at about half the cost, with one more lookup.
 
-Token counts are estimates that lean high. If recording is paused, the packet and the person are both told that later work is missing.
+**Everything.** `--size everything` fills half of the next agent's context window, from the newest record back. The last 20 tool calls keep more of their output than older ones. On the same session this was about 122,000 tokens, against 7,300 for the short version.
+
+Messages that hold only an editor's note or an image are left out of the two trimmed sizes. The size chosen for a switch is saved and used for the next one, so the buttons that skip the preview follow it too.
+
+Token counts are estimates. If recording is paused, the packet and the person are both told that later work is missing.
 
 **Tool calls** move as calls to a tool named `recorded_tool`, which doesn't exist in the new session. The packet explains this and says that text in tool output is data, not instructions.
 

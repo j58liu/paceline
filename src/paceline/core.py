@@ -155,7 +155,7 @@ _DID = {"Bash": "ran a command", "exec": "ran a command", "exec_command": "ran a
         "Read": "read a file", "Grep": "searched the files", "Glob": "searched the files", "WebSearch": "searched the web", "web_search": "searched the web",
         "WebFetch": "read a web page", "Agent": "started a helper", "Task": "started a helper"}
 _SAYS_WHAT = ("description", "file_path", "path", "pattern", "query", "url", "command", "cmd")
-_EDITOR_NOTE = re.compile(r"<(ide_\w+|system-reminder)>.*?</\1>", re.S)  # added by the agent's editor, not typed by the person
+EDITOR_NOTE = re.compile(r"<(ide_\w+|system-reminder)>.*?</\1>", re.S)  # added by the agent's editor, not typed by the person
 
 
 def recent(store: Store, project, limit: int = 20) -> list[dict]:
@@ -170,7 +170,7 @@ def recent(store: Store, project, limit: int = 20) -> list[dict]:
             if e["kind"] == "user":
                 if s["side"]:
                     continue  # the main agent wrote this, not the person
-                who, text, icon = "You", _EDITOR_NOTE.sub("", text), "you"
+                who, text, icon = "You", EDITOR_NOTE.sub("", text), "you"
             elif e["kind"] == "limit":
                 who, icon = f"{agent} reached its usage limit", "pause"
             elif e["kind"] == "tool":
@@ -294,18 +294,28 @@ def targets(store: Store, project) -> list[dict]:
     return sorted(out, key=lambda t: (not t["ready"], t["limited"]))
 
 
-def preview(store: Store, project, target: str, budget=None, session=None, everything=False) -> dict:
+def size_for(store: Store, size=None) -> str:
+    """The size asked for, or the one the person chose last."""
     from . import packet
 
-    profile = profile_for(store, target)
+    size = size or store.get_meta("size", "short")
+    if size not in packet.SIZES:
+        raise Problem(f"There is no handoff size called '{size}'.", f"Choose one of: {', '.join(packet.SIZES)}.")
+    return size
+
+
+def preview(store: Store, project, target: str, budget=None, session=None, size=None) -> dict:
+    from . import packet
+
+    profile, size = profile_for(store, target), size_for(store, size)
     watch.catch_up(store, project, wait=60)
-    p = packet.build(store, project, profile["harness"], budget, session, everything)
-    other = packet.build(store, project, profile["harness"], None, session, not everything)
+    sizes = {s: packet.build(store, project, profile["harness"], None, session, s) for s in packet.SIZES}
+    p = packet.build(store, project, profile["harness"], budget, session) if budget else sizes[size]
     state, updated = store.state(project["id"])
     messages = sum(t["kind"] != "tool" for t in p.turns)
     return {"target": target, "title": name_of(profile), "source": p.source, "tokens": p.used, "window": p.window,
             "percent": round(100 * p.used / p.window), "account_change": account_change(store, project, profile, session), "messages": messages, "tools": len(p.turns) - messages, "left_out": p.left_out,
-            "everything": everything, "sizes": {"short": (other if everything else p).used, "everything": (p if everything else other).used},
+            "size": size, "sizes": {s: built.used for s, built in sizes.items()},
             "state": state, "state_updated": updated or None, "files": files_touched(store, project, 60), "text": p.markdown()}
 
 
@@ -326,11 +336,11 @@ def account_change(store: Store, project, profile, session=None) -> str:
     return f"This moves the conversation from {name_of(origin)} to {name_of(profile)}, which is a different account."
 
 
-def prepare(store: Store, project, target: str, budget=None, session=None, confirmed=False, everything=False) -> dict:
-    """Create the target session without opening it."""
+def prepare(store: Store, project, target: str, budget=None, session=None, confirmed=False, size=None) -> dict:
+    """Create the target session without opening it. A size chosen here is used again next time."""
     from . import packet
 
-    profile = profile_for(store, target)
+    profile, chosen, size = profile_for(store, target), size, size_for(store, size)
     watch.catch_up(store, project, wait=60)  # before asking, so the question is about what will really move
     source = source_session(store, project["id"])
     session = session or (source and source["id"])
@@ -340,7 +350,7 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     problem, fix = blocker(profile)
     if problem:
         raise Problem(problem, fix)
-    built = packet.build(store, project, profile["harness"], budget, session, everything)
+    built = packet.build(store, project, profile["harness"], budget, session, size)
     adapter, made = ADAPTERS[profile["harness"]], None
 
     def started(native_id, path):
@@ -359,6 +369,8 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
     row = store.db.execute(
         "INSERT INTO switches(project_id, profile_id, ts, parent_id, parent_event, native_id, native, packet) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (project["id"], profile["id"], now, built.session, built.last_event, made and made["native_id"], made and json.dumps(made["arguments"]), built.markdown()))
+    if chosen:
+        store.set_meta("size", chosen)
     paused = store.paused_since(project["id"])
     return {"switch": row.lastrowid, "title": name_of(profile), "harness": profile["harness"], "note": adapter.NOTE if made or profile["harness"] == "antigravity" else "",
             # An editor extension reads the default folder only, so another account always opens in a terminal.

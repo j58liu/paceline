@@ -86,9 +86,10 @@
     <h2 id="preview-title"></h2>
     <p id="preview-account" class="notice" hidden></p>
     <fieldset>
-      <legend>How much to carry over</legend>
-      <label><input type="radio" name="amount" id="amount-short"> <span><strong>Short</strong> <span id="size-short"></span><br>The conversation and the last few actions. The next agent looks up the rest if it needs it.</span></label>
-      <label><input type="radio" name="amount" id="amount-everything"> <span><strong>Everything that fits</strong> <span id="size-everything"></span><br>Also earlier commands and their output. Uses more of your limit from the first message.</span></label>
+      <legend>How much to carry over. Paceline remembers your choice.</legend>
+      <label><input type="radio" name="amount" id="amount-smallest" value="smallest"> <span><strong>Smallest</strong> <span id="size-smallest"></span><br>Only your own messages and the last reply. The next agent has to look up more.</span></label>
+      <label><input type="radio" name="amount" id="amount-short" value="short"> <span><strong>Short</strong> <span id="size-short"></span><br>The conversation and the last few actions. The next agent looks up the rest if it needs it.</span></label>
+      <label><input type="radio" name="amount" id="amount-everything" value="everything"> <span><strong>Everything that fits</strong> <span id="size-everything"></span><br>Also earlier commands and their output. Uses more of your limit from the first message.</span></label>
     </fieldset>
     <p id="preview-size"></p>
     <progress id="preview-bar" max="100" aria-label="Share of the context window used"></progress>

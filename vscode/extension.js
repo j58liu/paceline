@@ -140,7 +140,7 @@ async function pickAgent() {
   if (reply.error) return showPanel();
   const picked = await vscode.window.showQuickPick(
     reply.targets.map((t) => ({ label: t.title, description: t.ready ? (t.limited ? "at its usage limit" : "ready") : t.problem, detail: t.ready ? undefined : t.fix.replace(/`/g, ""), target: t })),
-    { title: "Continue in", placeHolder: "Choose an agent. It gets everything saved so far." });
+    { title: "Continue in", placeHolder: "Choose an agent. It gets your saved context." });
   if (picked && picked.target.ready) inPanel("switch", picked.target, project);
 }
 

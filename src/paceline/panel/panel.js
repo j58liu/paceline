@@ -259,17 +259,17 @@ async function preview(target) {
     $("edit-next").value = p.state.next_step;
     text("preview-files", p.files.length ? `Files changed: ${p.files.slice(0, 8).join(", ")}${p.files.length > 8 ? ` and ${p.files.length - 8} more` : ""}` : "");
     text("preview-go", `Continue in ${p.title}`);
-    for (const amount of ["short", "everything"]) {
+    for (const amount of Object.keys(p.sizes)) {
       text(`size-${amount}`, `· about ${Number(p.sizes[amount].toPrecision(2)).toLocaleString()} tokens`);
-      $(`amount-${amount}`).checked = amount === "short";
+      $(`amount-${amount}`).checked = amount === p.size;
       $(`amount-${amount}`).onchange = async () => {
-        try { previewSize(await call("preview", { target, project: root, everything: $("amount-everything").checked })); } catch (e) { $("preview").close(); problem(e); }
+        try { previewSize(await call("preview", { target, project: root, size: amount })); } catch (e) { $("preview").close(); problem(e); }
       };
     }
     previewSize(p);
     $("preview-go").onclick = () => {
       const goal = $("edit-goal").value.trim(), next = $("edit-next").value.trim();
-      const extra = { project: root, confirmed: !!p.account_change, everything: $("amount-everything").checked };
+      const extra = { project: root, confirmed: !!p.account_change, size: chosenSize() };
       if (goal !== p.state.goal) extra.goal = goal;
       if (next !== p.state.next_step) extra.next_step = next;
       $("preview").close();
@@ -279,8 +279,9 @@ async function preview(target) {
   } catch (e) { problem(e); }
 }
 /** The parts of the preview that depend on how much is carried over. */
+const chosenSize = () => document.querySelector("input[name=amount]:checked").value;
 function previewSize(p) {
-  if (p.everything !== $("amount-everything").checked) return; // an answer to an earlier choice
+  if (p.size !== chosenSize()) return; // an answer to an earlier choice
   text("preview-size", `${plural(p.messages, "message")} and ${plural(p.tools, "action")}, using ${p.percent || "under 1"}% of ${p.title}'s window.`);
   $("preview-bar").value = p.percent;
   text("preview-left", p.left_out ? `${p.left_out.toLocaleString()} other messages and actions stay in Paceline, where the next agent can look them up.` : "Nothing in this conversation is left out.");

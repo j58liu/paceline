@@ -35,6 +35,7 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 
 - **Cut off, then switched.** Claude Code was killed in the middle of a command and the work moved to Codex. Codex knew the goal, the ruled-out approach, the file and the interrupted command. Moving on from Codex back to Claude Code kept the goal and the reason.
 - **The short handoff.** After a 7,300-token handoff of a long session, Claude Code answered five questions about the work correctly. It then found a sixth answer, which had been left out, with `search_history`.
+- **The smallest handoff.** After a 1,500-token handoff of the same session, Claude Code answered all six, with two lookups. One run.
 - **Secrets.** A made-up token typed in a Claude Code session did not appear in Paceline's data or in the new session.
 - **Setup and uninstall** ran with the real programs in a temporary home folder. Running setup twice changed nothing the second time, and uninstall restored Codex's config file byte for byte.
 - **No open port** while the window was running.

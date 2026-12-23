@@ -429,15 +429,48 @@ class Switch(Case):
         for i in range(30):
             records += self.tool(i, big) + [("assistant", f"finished part {i}")]
         self.record(*records)
-        short, everything = (packet.build(self.store, self.project, "codex", everything=e) for e in (False, True))
-        self.assertLessEqual(short.used, packet.SHORT)
+        short, everything = (packet.build(self.store, self.project, "codex", size=s) for s in ("short", "everything"))
+        self.assertLessEqual(short.used, packet.BUDGET["short"])
         self.assertLess(short.used * 3, everything.used)
-        self.assertEqual([t["name"] for t in short.turns if t["kind"] == "tool"], ["Bash"] * packet.SHORT_TOOLS)
+        self.assertEqual([t["name"] for t in short.turns if t["kind"] == "tool"], ["Bash"] * packet.LIMITS["short"][2])
         said = [t["text"] for t in short.turns if t["kind"] != "tool"]
         self.assertEqual((said[0], said[-1], len(said)), ("count herons, never egrets", "finished part 29", 31))
-        self.assertEqual(short.left_out, 30 - packet.SHORT_TOOLS)
+        self.assertEqual(short.left_out, 30 - packet.LIMITS["short"][2])
         self.assertIn("search_history", short.header)
         self.assertNotIn("short version", everything.header)
+
+    def test_the_smallest_handoff_is_the_persons_messages_and_the_last_reply(self):
+        records = [("user", "count herons, never egrets")]
+        for i in range(30):
+            records += self.tool(i, "x" * 3000) + [("assistant", f"finished part {i} " + "y" * 900)]
+        note = "<ide_opened_file>The user opened the file /x in the IDE.</ide_opened_file>"
+        self.record(*records, ("user", note), ("user", note + "now the egrets after all"), ("assistant", "starting on egrets"))
+        (self.root / "notes.txt").write_text("x")
+        core.git(self.root, "init")
+        smallest, short = (packet.build(self.store, self.project, "codex", size=s) for s in ("smallest", "short"))
+        self.assertEqual([(t["kind"], t["text"]) for t in smallest.turns],
+                         [("user", "count herons, never egrets"), ("user", "now the egrets after all"), ("assistant", "starting on egrets")])
+        self.assertLessEqual(smallest.used, packet.BUDGET["smallest"])
+        self.assertLess(smallest.used * 3, short.used)
+        self.assertEqual(smallest.left_out, 30 * 2 + 1)
+        self.assertIn("smallest version", smallest.header)
+        self.assertIn("search_history", smallest.header)
+        self.assertNotIn("Git now", smallest.header, "the next agent can ask Git itself")
+        self.assertIn("Git now", short.header)
+
+    def test_the_size_chosen_for_a_switch_is_used_next_time(self):
+        self.record(("user", "count herons"), *self.tool(1, "x" * 9000), ("assistant", "done " + "y" * 3000))
+        preview = lambda **kw: core.preview(self.store, self.project, "antigravity", **kw)
+        first = preview()
+        self.assertEqual((first["size"], list(first["sizes"])), ("short", ["smallest", "short", "everything"]))
+        self.assertLess(first["sizes"]["smallest"], first["sizes"]["short"])
+        self.assertEqual(preview(size="smallest")["tokens"], first["sizes"]["smallest"])
+        self.assertEqual(preview()["size"], "short", "looking is not choosing")
+        chosen = core.prepare(self.store, self.project, "antigravity", size="smallest")
+        self.assertEqual((chosen["tokens"], preview()["size"]), (first["sizes"]["smallest"], "smallest"))
+        self.assertEqual(core.prepare(self.store, self.project, "antigravity")["tokens"], chosen["tokens"])
+        with self.assertRaises(core.Problem):
+            preview(size="huge")
 
     def test_a_summary_stands_in_for_a_missing_state(self):
         self.record(("user", "old"), ("assistant", "ok"))
