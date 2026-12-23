@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .. import issues
 from ..store import Event
-from . import Unsupported, run, text_of, when
+from . import run, text_of, when
 
 TITLE = "Antigravity"
 COMMAND = "agy"
@@ -83,8 +83,7 @@ def is_limit(text) -> bool:
     return any(mark.lower() in str(text or "").lower() for mark in _LIMIT)
 
 
-def create(packet, root, folder, started) -> dict:
-    raise Unsupported("Antigravity has no documented way to add history to a session.")
+create = None  # Antigravity has no documented way to add history to a session, so a switch always starts from the packet
 
 
 def fallback(packet_file) -> dict:

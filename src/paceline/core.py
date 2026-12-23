@@ -359,7 +359,7 @@ def prepare(store: Store, project, target: str, budget=None, session=None, confi
         store.session(project["id"], profile["harness"], native_id, path=path, profile_id=profile["id"], seeded=NEVER,
                       parent_id=built.session, parent_event=built.last_event)
     try:
-        made = adapter.create(built, project["root"], profile["folder"], started)
+        made = adapter.create and adapter.create(built, project["root"], profile["folder"], started)
     except (Unsupported, OSError, KeyError, TypeError) as e:
         issues.log(profile["harness"], "Could not create a native session, so the context packet is used instead", error=str(e), version=version(adapter))
     now = time.time()

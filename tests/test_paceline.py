@@ -691,6 +691,7 @@ class Antigravity(Case):
                 mock.patch.object(core, "_foreground", side_effect=lambda a, row, args: ran.append(args) or 0):
             core.open_switch(self.store, core.prepare(self.store, self.project, "antigravity")["switch"])
         self.assertEqual((ran[0][0], ran[0][2]), ("--add-dir", "--prompt-interactive"))
+        self.assertEqual(issues.read(), [], "starting from the packet is Antigravity's normal path, not a problem")
         self.assertIn("count herons", (Path(ran[0][1]) / "context.md").read_text())
         self.hook("SessionStart")
         self.now = time.time() + 5
