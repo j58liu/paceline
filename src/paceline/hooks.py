@@ -7,7 +7,7 @@ from . import core, issues, watch
 from .adapters import ADAPTERS
 from .store import Event, Store
 
-REMIND_EVERY = 5  # user turns without a state update
+REMIND_EVERY, REMIND_ACTIONS = 5, 150  # user turns or tool calls without a state update
 LIMIT = 7000  # characters: under Claude's 10,000 and Codex's roughly 2,500 tokens
 
 HOW = ("When the goal, the plan, a decision, a ruled-out approach, an open problem or the next step changes, call Paceline's "
@@ -83,9 +83,15 @@ def start(store: Store, project) -> str:
 
 
 def remind(store: Store, project) -> str:
+    """Says so on every prompt while the state is missing or old. Once every few turns turned out to be never, in a long working session."""
     _, updated = store.state(project["id"])
-    turns = store.one("SELECT count(*) n FROM events e JOIN sessions s ON s.id = e.session_id WHERE s.project_id = ? "
-                      "AND s.side = 0 AND e.kind = 'user' AND e.ts > ?", project["id"], max(updated, project["created"]))["n"]
-    if not turns or turns % REMIND_EVERY:
+    if not updated:
+        return ("Paceline has no goal saved for this work yet. Save the goal and the next step now with its update_state tool, "
+                f"so another agent could continue if this one stops.\nProject folder: {project['root']}")
+    done = store.one("SELECT sum(e.kind = 'user') turns, sum(e.kind = 'tool') actions FROM events e JOIN sessions s ON s.id = e.session_id "
+                     "WHERE s.project_id = ? AND s.side = 0 AND e.kind IN ('user', 'tool') AND e.ts > ?", project["id"], updated)
+    turns, actions = done["turns"] or 0, done["actions"] or 0
+    if turns < REMIND_EVERY and actions < REMIND_ACTIONS:
         return ""
-    return f"Paceline's saved state is {turns} turns old. If it no longer matches the work, update it.\nProject folder: {project['root']}\n{HOW}"
+    return (f"Paceline's saved state is {turns} turns and {actions} actions old. If it no longer matches the work, update it.\n"
+            f"Project folder: {project['root']}\n{HOW}")

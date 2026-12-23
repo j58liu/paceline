@@ -77,7 +77,7 @@ Everything is in `~/.paceline`. The folder and files are readable only by the ow
 The working agent keeps the state up to date through MCP. This gives better results than guessing it from the transcript, and it needs no extra model call.
 
 - At session start, a hook gives the agent the saved state and says how to update it.
-- After every fifth message without an update, a hook reminds it.
+- A hook reminds it on every message until a goal is saved, and again once the state is five messages or 150 actions old. In real use, a reminder every fifth message never arrived: an hour of work had only four.
 - Decisions and ruled-out approaches are added to, so an agent can't drop one by accident. The other fields are replaced.
 - The person can correct the goal and next step.
 

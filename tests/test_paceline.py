@@ -331,12 +331,22 @@ class State(Case):
         self.store.set_paused(self.project["id"], True)
         self.assertEqual(self.hook("claude", hook_event_name="SessionStart"), "")
 
-    def test_reminder_every_fifth_turn(self):
-        self.store.db.execute("UPDATE projects SET created = 0")
-        for turn in range(1, 11):
+    def test_reminded_until_the_state_is_saved_and_again_when_it_is_old(self):
+        remind = lambda: self.hook("codex", hook_event_name="UserPromptSubmit")
+        self.assertIn("no goal saved", remind(), "from the first prompt, because a working session has few of them")
+        self.store.save_state(self.project["id"], {"goal": "count herons"}, "test")
+        self.now = time.time() + 200
+        for turn in range(1, 7):
             self.claude_file(("user", f"turn {turn}"))
             watch.catch_up(self.store, self.project)
-            self.assertEqual(bool(self.hook("codex", hook_event_name="UserPromptSubmit")), turn % 5 == 0, turn)
+            self.assertEqual(bool(remind()), turn >= 5, turn)
+        self.store.save_state(self.project["id"], {"next_step": "parse"}, "test")
+        self.store.db.execute("UPDATE state SET ts = ? WHERE id = (SELECT max(id) FROM state)", (self.now,))  # after the made-up turns above
+        self.assertEqual(remind(), "")
+        self.now += 400
+        self.claude_file(*[("assistant", [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {}}]) for i in range(hooks.REMIND_ACTIONS)])
+        watch.catch_up(self.store, self.project)
+        self.assertIn(f"{hooks.REMIND_ACTIONS} actions old", remind(), "a long stretch of work without a message from the person")
 
     def test_antigravity_session_is_linked_by_its_hook(self):
         path = self.home / "brain/x/transcript.jsonl"
