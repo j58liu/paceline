@@ -23,6 +23,7 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 | --- | --- |
 | Terminal menu | Works |
 | VS Code: panel, status bar, limit notification | Works. For the notification, the agent itself was replaced by a stand-in |
+| VS Code: installing from the side bar | Works |
 | VS Code: opening a switch in the Claude Code extension's tab | Works with version 2.1.354 |
 | VS Code: opening a switch in the Codex extension's tab | Partly tested with version 26.1218: it opens the right conversation, but nobody asked it a question there |
 | VS Code: sign-in and add account buttons | Partly tested: up to the agent's own sign-in |

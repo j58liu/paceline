@@ -136,7 +136,9 @@ If someone signs out and into another account in the same folder, Paceline can't
 
 The person has just been interrupted, so the main path is two steps: see the alert, choose where to continue.
 
-Nothing in the side bar needs a typed command once Paceline is installed. Connecting, signing in, adding an account and switching are all buttons. The page can only ask for a named action, and Paceline works out the settings changes itself, so the page can't send its own.
+Nothing in the side bar needs a typed command. Installing, connecting, signing in, adding an account and switching are all buttons. The page can only ask for a named action, and Paceline works out the settings changes itself, so the page can't send its own.
+
+**Installing.** The VS Code extension carries the `paceline` package of the same version and installs it with `uv`. If the installed one is older, the panel offers an update. If `uv` is missing, its official install command is typed in a terminal but not run.
 
 **Tabs.** A prepared session opens in the Claude Code or Codex extension if it is installed, the project is the open folder, and it belongs to the default account, because those extensions read the default config folder only. Anything else opens in a terminal, and the panel always offers the terminal as a second choice. The setting `paceline.openIn` turns tabs off.
 

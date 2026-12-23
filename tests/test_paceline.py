@@ -919,6 +919,11 @@ class Buttons(Case):
         self.assertEqual((first["harness"], first["session"]), ("claude", self.store.one("SELECT native_id FROM switches WHERE id = ?", first["switch"])["native_id"]))
         self.assertEqual(self.call("switch", target="claude:work", confirmed=True)["session"], "")
 
+    def test_an_updated_watcher_makes_way(self):
+        with mock.patch.object(watch, "_installed", side_effect=[1, 1, 2]), mock.patch.object(watch, "announce_limits") as passes:
+            watch._loop(0, 60)
+        self.assertEqual(passes.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

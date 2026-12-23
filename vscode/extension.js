@@ -6,8 +6,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const VERSION = require("./package.json").version;
 const NAMES = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
-const INSTALL = "uv tool install git+https://github.com/j58liu/paceline";
+// The paceline command comes with the extension, so both are always the same version.
+const WHEEL = path.join(__dirname, "dist", `paceline-${VERSION}-py3-none-any.whl`);
+const UV = process.platform === "win32" ? 'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"' : "curl -LsSf https://astral.sh/uv/install.sh | sh";
 // How to show one conversation in each agent's own extension. Codex's way isn't documented, so a terminal is always offered too.
 const CHATS = {
   claude: { extension: "anthropic.claude-code", open: (id) => vscode.commands.executeCommand("claude-vscode.primaryEditor.open", id) },
@@ -16,13 +19,13 @@ const CHATS = {
 let view = null, bar = null, context = null;
 
 /** Editors started from the Dock don't share the shell's PATH, so look in the usual places too. */
-function program() {
-  const chosen = vscode.workspace.getConfiguration("paceline").get("path");
-  if (chosen) return chosen;
-  const name = process.platform === "win32" ? "paceline.exe" : "paceline";
+function find(command) {
+  const name = process.platform === "win32" ? `${command}.exe` : command;
   const folders = [...(process.env.PATH || "").split(path.delimiter), path.join(os.homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
   return folders.filter(path.isAbsolute).map((f) => path.join(f, name)).find((f) => fs.existsSync(f)) || null;
 }
+
+function program() { return vscode.workspace.getConfiguration("paceline").get("path") || find("paceline"); }
 
 function folder() {
   const active = vscode.window.activeTextEditor && vscode.workspace.getWorkspaceFolder(vscode.window.activeTextEditor.document.uri);
@@ -35,7 +38,7 @@ function call(name, params = {}) {
   // ponytail: one short process per request, a long-lived one if 0.2 s per refresh ever matters
   return new Promise((resolve) => {
     const exe = program(), project = params.project || folder();
-    if (!exe) return resolve({ error: "Paceline isn't installed.", fix: `Run \`${INSTALL}\` in a terminal, then \`paceline setup\`.`, missing: true });
+    if (!exe) return resolve({ error: "Paceline isn't installed.", fix: "Install it here. It runs on this computer only.", button: "Install Paceline" });
     const child = execFile(exe, ["call"], { cwd: project || os.homedir(), timeout: name === "enable" ? 900000 : 120000, maxBuffer: 64 * 1024 * 1024 }, (error, out) => {
       try { resolve(JSON.parse(out)); } catch { resolve({ error: "Paceline didn't respond.", fix: "Try again, or run `paceline status` in a terminal to see why." }); }
     });
@@ -68,6 +71,20 @@ async function open(p) {
 
 function real(f) { try { return fs.realpathSync(f); } catch { return f; } }
 
+/** Install or update the command that came with this extension. */
+async function install() {
+  const uv = find("uv");
+  if (!uv) {
+    const t = vscode.window.createTerminal({ name: "Install uv" });
+    t.show();
+    t.sendText(UV, false); // typed but not run, so the person decides
+    return { error: "One free tool is needed first: uv.", fix: `It installs Paceline and keeps it separate from your other software. Its official install command is typed in the terminal below. Press Enter there, wait until it finishes, then choose Install again.`, button: "Install Paceline" };
+  }
+  const failed = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Installing Paceline…" }, () => new Promise((done) =>
+    execFile(uv, ["tool", "install", "--force", "--reinstall-package", "paceline", WHEEL], { timeout: 600000 }, (e, out, err) => done(e && (String(err).trim().split("\n").pop() || e.message)))));
+  return failed ? { error: "Paceline couldn't be installed.", fix: failed, button: "Try again" } : null;
+}
+
 // --- panel
 
 const provider = {
@@ -77,6 +94,7 @@ const provider = {
     v.webview.options = { enableScripts: true, localResourceRoots: [] };
     v.webview.onDidReceiveMessage(async ({ id, name, params }) => {
       if (name === "retry") return load(v);
+      if (name === "install") { const page = await install(); poll(); return page ? void (v.webview.html = trouble(page)) : load(v); }
       const result = name === "open" ? await open(params) : await call(name, params);
       v.webview.postMessage({ reply: id, result });
       if (["enable", "pause", "remove"].includes(name)) poll();
@@ -86,18 +104,20 @@ const provider = {
 };
 
 async function load(v) {
-  const page = folder() ? await call("panel") : { error: "No folder is open.", fix: "Open a project folder to use Paceline." };
+  let page = folder() ? await call("panel") : { error: "No folder is open.", fix: "Open a project folder to use Paceline." };
+  if (page.html && (page.version || "0").localeCompare(VERSION, "en", { numeric: true }) < 0 && fs.existsSync(WHEEL))
+    page = { error: "Paceline has an update.", fix: "Update the part that runs on this computer, so it matches this extension. Nothing you recorded changes.", button: "Update Paceline" };
   v.webview.html = page.html || trouble(page);
 }
 
-function trouble({ error, fix }) {
+function trouble({ error, fix, button }) {
   const safe = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/`([^`]*)`/g, "<code>$1</code>");
   const nonce = require("crypto").randomBytes(16).toString("base64");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Paceline</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'">
 <style nonce="${nonce}">body{padding:16px;line-height:1.5;overflow-wrap:anywhere}button{min-height:32px;padding:5px 14px;border:0;border-radius:4px;background:var(--vscode-button-background);color:var(--vscode-button-foreground);font:inherit}</style></head>
-<body><main><h1>Paceline</h1><p role="alert"><strong>${safe(error)}</strong></p><p>${safe(fix)}</p><button type="button">Try again</button></main>
-<script nonce="${nonce}">const a=acquireVsCodeApi();document.querySelector("button").onclick=()=>a.postMessage({name:"retry"})</script></body></html>`;
+<body><main><h1>Paceline</h1><p role="alert"><strong>${safe(error)}</strong></p><p>${safe(fix)}</p><button type="button">${button || "Try again"}</button></main>
+<script nonce="${nonce}">const a=acquireVsCodeApi();document.querySelector("button").onclick=(e)=>{e.target.disabled=true;a.postMessage({name:"${button ? "install" : "retry"}"})}</script></body></html>`;
 }
 
 async function showPanel() {

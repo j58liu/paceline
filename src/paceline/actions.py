@@ -4,7 +4,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import core, issues, setup, watch
+from . import __version__, core, issues, setup, watch
 from .store import Store
 
 
@@ -73,7 +73,7 @@ ACTIONS = {
     "disconnect": lambda store, p: {"done": setup.uninstall(store)},
     "add_account": _add_account,
     "remove_account": lambda store, p: core.remove_profile(store, p["id"]),
-    "panel": lambda store, p: {"html": html()},
+    "panel": lambda store, p: {"html": html(), "version": __version__},
 }
 
 

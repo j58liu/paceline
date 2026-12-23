@@ -2,7 +2,7 @@
   "name": "paceline",
   "displayName": "Paceline",
   "description": "Switch between AI coding agents without losing context.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "paceline",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/j58liu/paceline" },
@@ -15,6 +15,8 @@
     "untrustedWorkspaces": { "supported": false, "description": "Paceline runs a program and reads the project's Git status." },
     "virtualWorkspaces": false
   },
+  "files": ["LICENSE", "extension.js", "icon.svg", "dist/*.whl"],
+  "scripts": { "vscode:prepublish": "uv build --wheel --out-dir dist .." },
   "contributes": {
     "viewsContainers": { "activitybar": [{ "id": "paceline", "title": "Paceline", "icon": "icon.svg" }] },
     "views": { "paceline": [{ "id": "paceline.panel", "name": "Paceline", "type": "webview" }] },

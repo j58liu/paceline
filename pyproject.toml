@@ -1,6 +1,6 @@
 [project]
 name = "paceline"
-version = "0.1.0"
+version = "0.2.0"
 description = "Switch between AI coding agents without losing context."
 readme = "README.md"
 requires-python = ">=3.11"

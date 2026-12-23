@@ -227,9 +227,19 @@ def loop(interval: float = 1.0, idle_exit: float = IDLE_EXIT) -> None:
         time.sleep(0.2)
 
 
+def _installed():
+    """Changes when Paceline is updated or removed, so an old watcher makes way for the new one."""
+    try:
+        s = os.stat(__file__)
+        return s.st_ino, s.st_mtime_ns
+    except OSError:
+        return None
+
+
 def _loop(interval, idle_exit):
+    mine = _installed()
     store, last_activity, last_full, failures = Store(), time.time(), 0.0, 0
-    while time.time() - last_activity < idle_exit:
+    while time.time() - last_activity < idle_exit and _installed() == mine:
         try:
             full = time.time() - last_full >= 5
             for project in store.all("SELECT * FROM projects"):

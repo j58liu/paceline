@@ -14,7 +14,26 @@ Paceline records what happens in each agent *while it happens*, keeps a short su
 
 ## Get started
 
-You need [uv](https://docs.astral.sh/uv/) and at least two of Claude Code, Codex and the Antigravity CLI, already signed in.
+You need at least two of Claude Code, Codex and the Antigravity CLI.
+
+### In VS Code
+
+The extension isn't in the marketplace yet, so build it once from a copy of this repository. This needs [uv](https://docs.astral.sh/uv/) and Node.
+
+```sh
+cd vscode
+npx @vscode/vsce package --no-dependencies
+```
+
+In the Extensions view, choose **… > Install from VSIX** and pick `vscode/paceline-0.2.0.vsix`. Everything after that is a button in the Paceline side bar:
+
+1. **Install Paceline**
+2. **Connect…** shows each change to your agents' settings and asks first
+3. **Start recording this project**
+
+### In a terminal
+
+You need [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv tool install git+https://github.com/j58liu/paceline
@@ -38,14 +57,6 @@ When an agent reaches its limit, Paceline tells you and offers the others. It ne
 | Terminal or remote | `paceline` opens a menu, or run `paceline switch codex` |
 
 The new session opens in a terminal. In VS Code it opens in a tab of the Claude Code or Codex extension if you have it. Type "continue" to carry on. To see what will move before you switch, use **Preview** in the panel or run `paceline preview codex`. If the saved goal or next step is wrong, correct it in the preview or with `paceline edit`.
-
-The VS Code extension isn't in the marketplace yet. To install it from a copy of this repository:
-
-```sh
-cd vscode
-npx @vscode/vsce package --no-dependencies
-code --install-extension paceline-0.1.0.vsix
-```
 
 ## How it works
 
