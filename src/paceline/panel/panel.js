@@ -127,6 +127,7 @@ function drawTargets() {
     first = false;
     return make("li", {}, go, look, ...(t.limited ? [make("p", { textContent: "At its usage limit" })] : []));
   }));
+  text("targets-from", status.source ? `You're in ${status.source} now.` : "");
   text("targets-note", !status.source ? "Nothing to carry over yet. Work with your agent as usual, then come back." : targets.length ? "" : "No other agent is available.");
 }
 

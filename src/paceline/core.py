@@ -137,9 +137,10 @@ def status(store: Store, cwd=None) -> dict:
                        "LEFT JOIN events e ON e.session_id = s.id WHERE s.project_id = ?", project["id"])
     state, updated = store.state(project["id"])
     source = source_session(store, project["id"])
+    account = source and store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
     out.update(paused=store.paused(project["id"]), sessions=counts["sessions"], events=counts["events"],
                saved=counts["saved"], state=state, state_updated=updated or None, now=time.time(),
-               source=ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
+               source=name_of(account) if account else ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
     # Only the agent in use calls for a switch. After moving on, an earlier agent's limit is just a detail.
     used = source and source["profile_id"]
     out["limits"] = sorted(watch.active_limits(store), key=lambda x: x["profile_id"] != used)
@@ -158,7 +159,8 @@ def list_profiles(store: Store) -> list[dict]:
     return [{"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": name_of(p), "folder": p["folder"]} for p in store.profiles()]
 
 
-def add_profile(store: Store, harness: str, label: str, folder: str) -> dict:
+def add_profile(store: Store, harness: str, label: str, folder: str = "") -> dict:
+    """Without a folder, one is made for the account, such as ~/.claude-work."""
     if harness not in ADAPTERS:
         raise Problem(f"Paceline doesn't know '{harness}'.", f"Choose one of: {', '.join(ADAPTERS)}.")
     adapter = ADAPTERS[harness]
@@ -166,8 +168,8 @@ def add_profile(store: Store, harness: str, label: str, folder: str) -> dict:
         raise Problem(f"{adapter.TITLE} has no documented way to keep a second account in its own folder.", "Paceline supports one account for it.")
     if not re.fullmatch(r"[\w-]{1,30}", label):
         raise Problem("A profile name can only use letters, numbers, - and _.", "Pick a short name such as work.")
-    path = os.path.realpath(os.path.expanduser(folder))
-    if not os.path.isdir(path):
+    path = os.path.realpath(os.path.expanduser(folder or f"~/.{harness}-{label}"))
+    if folder and not os.path.isdir(path):
         raise Problem(f"There is no folder at {path}.", f"Sign in there first by running: {adapter.ENV}={shlex.quote(path)} {adapter.LOGIN}")
     store.profiles()  # makes sure the default ones exist
     for old in store.all("SELECT * FROM profiles WHERE harness = ?", harness):
@@ -175,6 +177,7 @@ def add_profile(store: Store, harness: str, label: str, folder: str) -> dict:
             raise Problem(f"There is already a profile called {name_of(old)}.", "Choose another name.")
         if os.path.realpath(old["folder"]) == path:
             raise Problem(f"{path} already belongs to {name_of(old)}.", "Each profile needs its own folder.")
+    os.makedirs(path, mode=0o700, exist_ok=True)
     store.db.execute("INSERT INTO profiles(harness, label, folder) VALUES (?, ?, ?)", (harness, label, path))
     store.db.execute("UPDATE projects SET scanned = 0")  # look for earlier sessions in the new folder too
     return {"id": f"{harness}:{label}", "title": f"{adapter.TITLE} ({label})", "folder": path}

@@ -72,13 +72,15 @@ If a prepared session can't be created or opened, Paceline starts a fresh one wi
 
 ## More than one account
 
-If you keep work and personal accounts in separate config folders, give each one a name:
+Give each extra account a name. In the `paceline` menu choose **Add another account**, or run:
 
 ```sh
-paceline profile add claude work ~/.claude-work
-paceline setup
-paceline switch claude:work
+paceline profile add claude work
 ```
+
+Paceline makes a separate config folder for it, such as `~/.claude-work`, and offers to run the agent's own sign-in and `paceline setup`. If you already keep the account in its own folder, add that folder to the end of the command. Then `paceline switch claude:work` moves work to it.
+
+Signing out and into another account in the same folder also works, but Paceline then sees one account and can't ask before moving a conversation.
 
 Paceline asks before it moves a conversation to a different account. Antigravity supports one account only.
 

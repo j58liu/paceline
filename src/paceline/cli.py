@@ -2,6 +2,8 @@
 import argparse
 import json
 import os
+import shlex
+import subprocess
 import sys
 import time
 
@@ -152,15 +154,33 @@ def cmd_switch(store, args):
 
 def cmd_profile(store, args):
     if args.action == "add":
-        if not (args.agent and args.name and args.folder):
-            raise Problem("A profile needs an agent, a name and a folder.", "Example: paceline profile add claude work ~/.claude-work")
-        r = core.add_profile(store, args.agent, args.name, args.folder)
-        return r, lambda: print(f"Added {r['title']}, using {r['folder']}.\nRun `paceline setup` to connect it.")
+        if not (args.agent and args.name):
+            raise Problem("A profile needs an agent and a name.", "Example: paceline profile add claude work")
+        r = core.add_profile(store, args.agent, args.name, args.folder or "")
+        if args.json or not sys.stdin.isatty():
+            return r, lambda: print(f"Added {r['title']}, using {r['folder']}.\nRun `paceline setup` to connect it.")
+        return r, lambda: connect_account(store, r)
     if args.action == "remove":
         r = core.remove_profile(store, f"{args.agent}:{args.name or 'default'}")
         return r, lambda: print(f"Removed {r['title']}. Its folder and sign-in are untouched.")
     r = core.list_profiles(store)
     return r, lambda: [print(f"{p['id']}: {p['title']}, {p['folder']}") for p in r]
+
+
+def connect_account(store, r: dict) -> None:
+    """The rest of adding an account: sign in with the agent's own command, then set up."""
+    from .adapters import ADAPTERS, environment, executable
+
+    adapter = ADAPTERS[r["id"].partition(":")[0]]
+    print(f"Added {r['title']}, using {r['folder']}.")
+    exe = executable(adapter)
+    if exe and adapter.signed_in(r["folder"]) is False:
+        print("\nNext, sign in to this account. Your browser may already be signed in to another one, so check which account it shows.")
+        if ask(f"Run `{adapter.LOGIN}` for it now?"):
+            subprocess.run([exe, *adapter.LOGIN.split()[1:]], env=environment(adapter, r["folder"]))
+    print()
+    cmd_setup(store, parser().parse_args(["setup"]))[1]()
+    print(f"\nTo move work to it: paceline switch {r['id']}\nTo start it yourself: {adapter.ENV}={shlex.quote(r['folder'])} {adapter.COMMAND}")
 
 
 def cmd_open(store, args):
@@ -206,14 +226,14 @@ def menu(store) -> None:
         show_status(s)
         choices = core.targets(store, project) if s["source"] else []
         if choices:
-            print("\nContinue in:")
+            print(f"\nYou're in {s['source']} now. Continue in:")
             for i, t in enumerate(choices, 1):
                 note = "ready" if t["ready"] else f"{t['problem']} {t['fix']}"
                 print(f"  {i}  {t['title']}: {'at its usage limit' if t['limited'] and t['ready'] else note}")
         else:
             print("\nNothing to carry over yet. Work with your agent first." if not s["source"] else "\nNo other agent is available.")
         pause = "Record again" if s["paused"] else "Pause recording"
-        print(f"\n  p  Preview what will be carried over\n  e  Correct the goal or next step\n  s  {pause}\n  q  Quit")
+        print(f"\n  p  Preview what will be carried over\n  e  Correct the goal or next step\n  a  Add another account\n  s  {pause}\n  q  Quit")
         answer = input("\nChoose: ").strip().lower()
         try:
             if answer in ("q", ""):
@@ -226,6 +246,11 @@ def menu(store) -> None:
                 step = input(f"Next step [{s['state']['next_step'] or 'none'}]: ").strip()
                 if goal or step:
                     core.edit_state(store, project, goal or None, step or None)
+            elif answer == "a":
+                agent = input("Which agent, claude or codex? ").strip().lower()
+                name = input("A short name for this account, such as work: ").strip()
+                if agent and name:
+                    cmd_profile(store, parser().parse_args(["profile", "add", agent, name]))[1]()
             elif answer == "p" and choices:
                 print()
                 show_preview(core.preview(store, project, choices[0]["id"]))
@@ -349,7 +374,7 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("action", choices=("list", "add", "remove"), nargs="?", default="list")
     c.add_argument("agent", nargs="?")
     c.add_argument("name", nargs="?")
-    c.add_argument("folder", nargs="?", help="the account's config folder, where you have already signed in")
+    c.add_argument("folder", nargs="?", help="a config folder where you have already signed in (default: a new one, such as ~/.claude-work)")
     c = add("edit", cmd_edit, "correct the saved goal or next step")
     c.add_argument("--goal")
     c.add_argument("--next-step")

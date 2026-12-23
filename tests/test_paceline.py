@@ -1,4 +1,6 @@
 """Run with: uv run python -m unittest. Every transcript here is made up."""
+import contextlib
+import io
 import json
 import os
 import stat
@@ -10,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from paceline import actions, core, hooks, issues, packet, setup, watch
+from paceline import actions, cli, core, hooks, issues, packet, setup, watch
 from paceline.adapters import claude, codex
 from paceline.redact import redact, redact_all
 from paceline.store import Store, home
@@ -673,6 +675,29 @@ class Profiles(Case):
             env = environment(claude, self.work)
         self.assertEqual(env["CLAUDE_CONFIG_DIR"], str(self.work))
         self.assertNotIn("CLAUDECODE", env)
+
+    def test_the_agent_in_use_is_named_with_its_account(self):
+        self.claude_file(("user", "from work"), folder=self.work)
+        core.enable(self.store, self.root)
+        self.assertEqual(core.status(self.store, self.root)["source"], "Claude Code (work)")
+        self.assertIn("claude", [t["id"] for t in core.targets(self.store, self.store.project_for(self.root))])
+
+    def test_the_menu_adds_an_account_and_signs_in_to_its_own_folder(self):
+        self.claude_file(("user", "hello"))
+        core.enable(self.store, self.root)
+        folder = self.home / ".claude-second"
+        shown = io.StringIO()
+        with mock.patch("builtins.input", side_effect=["a", "claude", "second", "y", "q"]), contextlib.redirect_stdout(shown), \
+             mock.patch("os.getcwd", return_value=str(self.root)), mock.patch.object(cli.sys, "stdin", mock.Mock(isatty=lambda: True)), \
+             mock.patch("paceline.adapters.executable", return_value="/bin/claude"), mock.patch.object(claude, "signed_in", return_value=False), \
+             mock.patch.object(cli, "cmd_setup", return_value=({}, lambda: None)) as setup, mock.patch.object(cli.subprocess, "run") as run:
+            cli.menu(self.store)
+        self.assertEqual(run.call_args.args[0], ["/bin/claude", "auth", "login"])
+        self.assertEqual(run.call_args.kwargs["env"]["CLAUDE_CONFIG_DIR"], os.path.realpath(folder))
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+        setup.assert_called_once()
+        self.assertIn("You're in Claude Code now. Continue in:", shown.getvalue())
+        self.assertIn("Claude Code (second): ready", shown.getvalue())
 
     def test_bad_profiles_are_refused(self):
         for args in (("claude", "work", str(self.home)), ("claude", "again", str(self.work)), ("claude", "x", "/missing"), ("claude", "a b", str(self.home)),
