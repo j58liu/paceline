@@ -142,6 +142,8 @@ Nothing in the side bar needs a typed command. Installing, connecting, signing i
 
 **Tabs.** A prepared session opens in the Claude Code or Codex extension if it is installed, the project is the open folder, and it belongs to the default account, because those extensions read the default config folder only. Anything else opens in a terminal, and the panel always offers the terminal as a second choice. The setting `paceline.openIn` turns tabs off.
 
+**Showing what is recorded.** The panel lists the 20 newest messages and actions in plain words, and each one opens to show the stored text. People can check what is kept, and that secrets were removed, without reading a database.
+
 There is one panel, written once in plain HTML, CSS and JavaScript. VS Code hosts it in the side bar, and `paceline app` hosts it in a window. The terminal menu uses plain numbered choices, so it works over SSH and with screen readers. All of them call the same functions in `core.py`.
 
 | Principle | What it means here |

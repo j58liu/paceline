@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE INDEX IF NOT EXISTS events_by_time ON events(session_id, ts, id);
 CREATE INDEX IF NOT EXISTS events_user ON events(session_id, ts) WHERE kind = 'user';  -- hooks count these on every prompt
 CREATE INDEX IF NOT EXISTS events_limit ON events(ts) WHERE kind = 'limit';  -- the watcher checks these every second
+CREATE INDEX IF NOT EXISTS events_kind ON events(session_id, kind);  -- the panel counts these every few seconds
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(text, content='events', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events BEGIN
   INSERT INTO events_fts(rowid, text) VALUES (new.id, new.text); END;

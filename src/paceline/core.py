@@ -135,10 +135,13 @@ def status(store: Store, cwd=None) -> dict:
         watch.ensure_running()
     counts = store.one("SELECT count(DISTINCT e.session_id) sessions, count(e.id) events, max(e.ts) saved FROM sessions s "
                        "LEFT JOIN events e ON e.session_id = s.id WHERE s.project_id = ?", project["id"])
+    kinds = store.one("SELECT count(DISTINCT s.id) conversations, sum(e.kind = 'user') messages, sum(e.kind = 'assistant') replies, sum(e.kind = 'tool') actions "
+                      "FROM sessions s JOIN events e ON e.session_id = s.id WHERE s.project_id = ? AND s.side = 0", project["id"])
     state, updated = store.state(project["id"])
     source = source_session(store, project["id"])
     account = source and store.one("SELECT * FROM profiles WHERE id = ?", source["profile_id"])
     out.update(paused=store.paused(project["id"]), sessions=counts["sessions"], events=counts["events"],
+               counts={k: kinds[k] or 0 for k in kinds.keys()}, recent=recent(store, project),
                saved=counts["saved"], state=state, state_updated=updated or None, now=time.time(),
                source=name_of(account) if account else ADAPTERS[source["harness"]].TITLE if source else None, issues=len(issues.read(1000)))
     # Only the agent in use calls for a switch. After moving on, an earlier agent's limit is just a detail.
@@ -146,6 +149,50 @@ def status(store: Store, cwd=None) -> dict:
     out["limits"] = sorted(watch.active_limits(store), key=lambda x: x["profile_id"] != used)
     out["limited"] = any(x["profile_id"] == used for x in out["limits"])
     return out
+
+
+_DID = {"Bash": "ran a command", "exec": "ran a command", "exec_command": "ran a command", "shell": "ran a command", "run_command": "ran a command",
+        "Read": "read a file", "Grep": "searched the files", "Glob": "searched the files", "WebSearch": "searched the web", "web_search": "searched the web",
+        "WebFetch": "read a web page", "Agent": "started a helper", "Task": "started a helper"}
+_SAYS_WHAT = ("description", "file_path", "path", "pattern", "query", "url", "command", "cmd")
+_EDITOR_NOTE = re.compile(r"<(ide_\w+|system-reminder)>.*?</\1>", re.S)  # added by the agent's editor, not typed by the person
+
+
+def recent(store: Store, project, limit: int = 20) -> list[dict]:
+    """What was just saved, newest first, in words anyone can follow. "saved" is the stored text itself."""
+    found = []
+    for s in store.all("SELECT s.id, s.harness, s.side, p.label, (SELECT max(ts) FROM events WHERE session_id = s.id) last FROM sessions s "
+                       "LEFT JOIN profiles p ON p.id = s.profile_id WHERE s.project_id = ? ORDER BY last DESC LIMIT ?", project["id"], limit):
+        agent = ADAPTERS[s["harness"]].TITLE + (f" ({s['label']})" if s["label"] not in (None, "default") else "") + (" helper" if s["side"] else "")
+        for e in store.all("SELECT id, ts, kind, text, meta FROM events WHERE session_id = ? "
+                           "AND kind IN ('user', 'assistant', 'tool', 'limit') ORDER BY ts DESC, id DESC LIMIT ?", s["id"], limit):
+            who, text, icon = agent, e["text"], s["harness"]
+            if e["kind"] == "user":
+                if s["side"]:
+                    continue  # the main agent wrote this, not the person
+                who, text, icon = "You", _EDITOR_NOTE.sub("", text), "you"
+            elif e["kind"] == "limit":
+                who, icon = f"{agent} reached its usage limit", "pause"
+            elif e["kind"] == "tool":
+                who, text, icon = _action(agent, project["root"], e)
+            text = " ".join(text.split())
+            if text:
+                found.append({"id": e["id"], "ts": e["ts"], "who": who, "icon": icon, "text": text[:200], "saved": e["text"][:1500], "cut": len(e["text"]) > 1500})
+    return sorted(found, key=lambda x: (x["ts"], x["id"]), reverse=True)[:limit]
+
+
+def _action(agent: str, root: str, event) -> tuple[str, str, str]:
+    meta, folder = json.loads(event["meta"]), root.rstrip(os.sep) + os.sep
+    name, files = str(meta.get("name") or "a tool"), meta.get("files") or []
+    if files:
+        return f"{agent} changed {'a file' if len(files) == 1 else f'{len(files)} files'}", ", ".join(f.removeprefix(folder) for f in files), "edit"
+    text = event["text"]
+    try:
+        given = json.loads(text)
+        text = next((given[k] for k in _SAYS_WHAT if isinstance(given.get(k), str) and given[k]), name)
+    except (ValueError, AttributeError):
+        pass  # not every agent sends its input as JSON
+    return f"{agent} {_DID.get(name, f'used {name}')}", text.replace(folder, "") or name, "terminal"
 
 
 # --- profiles: one per account, each with its own config folder

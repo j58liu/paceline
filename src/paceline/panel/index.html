@@ -52,6 +52,13 @@
       <button id="add" type="button" data-icon="add">Add another account…</button>
     </section>
 
+    <section aria-labelledby="recent-title">
+      <h2 id="recent-title">Recorded just now</h2>
+      <p id="counts"></p>
+      <ul id="recent" tabindex="0" aria-labelledby="recent-title"></ul>
+      <p class="soft">Open an entry to see exactly what is saved. Secrets Paceline recognises are removed first.</p>
+    </section>
+
     <section aria-labelledby="context-title">
       <h2 id="context-title">Saved context</h2>
       <dl>
@@ -66,7 +73,6 @@
       <details>
         <summary>More</summary>
         <p id="folder"></p>
-        <p id="counts"></p>
         <ul id="accounts" aria-label="Added accounts"></ul>
         <button id="disconnect" type="button" data-icon="disconnect">Disconnect from your agents…</button>
         <button id="remove" type="button" data-icon="delete">Delete this project's data…</button>

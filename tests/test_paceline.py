@@ -919,6 +919,27 @@ class Buttons(Case):
         self.assertEqual((first["harness"], first["session"]), ("claude", self.store.one("SELECT native_id FROM switches WHERE id = ?", first["switch"])["native_id"]))
         self.assertEqual(self.call("switch", target="claude:work", confirmed=True)["session"], "")
 
+    def test_what_was_just_recorded_is_shown_in_plain_words(self):
+        self.claude_file(("user", "<ide_opened_file>notes.md</ide_opened_file>Use the key " + KEY), ("assistant", "On it"),
+                         ("assistant", [{"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "x" * 5000, "description": "Count the herons"}}]),
+                         ("user", [{"type": "tool_result", "tool_use_id": "a", "content": "12"}]),
+                         ("assistant", [{"type": "tool_use", "id": "b", "name": "Write", "input": {"file_path": str(self.root / "count.py"), "content": "y"}}]))
+        self.call("enable")
+        now = self.call("status")
+        self.assertEqual([(e["who"], e["text"]) for e in now["recent"]][:-1],
+                         [("Claude Code changed a file", "count.py"), ("Claude Code ran a command", "Count the herons"), ("Claude Code", "On it")])
+        mine = now["recent"][-1]
+        self.assertEqual((mine["who"], mine["icon"]), ("You", "you"))
+        self.assertTrue(mine["text"].startswith("Use the key [redacted"))
+        self.assertNotIn(KEY, json.dumps(now))
+        self.assertTrue(now["recent"][1]["cut"], "a long entry says that there is more")
+        self.assertEqual(now["counts"], {"conversations": 1, "messages": 1, "replies": 1, "actions": 2})
+
+    def test_only_the_newest_entries_are_listed(self):
+        self.claude_file(*[("user", f"message {i}") for i in range(40)])
+        self.call("enable")
+        self.assertEqual([e["text"] for e in self.call("status")["recent"]], [f"message {i}" for i in range(39, 19, -1)])
+
     def test_an_updated_watcher_makes_way(self):
         with mock.patch.object(watch, "_installed", side_effect=[1, 1, 2]), mock.patch.object(watch, "announce_limits") as passes:
             watch._loop(0, 60)

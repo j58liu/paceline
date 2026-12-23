@@ -4,7 +4,7 @@ const test = require("node:test"), assert = require("node:assert"), fs = require
 const root = path.join(__dirname, "..");
 const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 const EMPTY = { goal: "", next_step: "", plan: [], decisions: [], ruled_out: [], open_problems: [] };
-const status = (folder, more = {}) => ({ enabled: true, paused: false, limited: false, limits: [], root: folder, name: folder, projects: ["/A", "/B"], source: "Claude Code", state: EMPTY, saved: 1, events: 1, sessions: 1, connect: [], accounts: [], ...more });
+const status = (folder, more = {}) => ({ enabled: true, paused: false, limited: false, limits: [], root: folder, name: folder, projects: ["/A", "/B"], source: "Claude Code", state: EMPTY, saved: 1, events: 1, sessions: 1, connect: [], accounts: [], recent: [], counts: { conversations: 1, messages: 1, replies: 0, actions: 0 }, ...more });
 const target = (ready) => ({ targets: [{ id: "codex", title: "Codex", ready, problem: "Codex isn't signed in.", fix: "Run `codex login`.", limited: false }] });
 
 function element() {
@@ -12,8 +12,8 @@ function element() {
   const e = {
     textContent: "", hidden: false, dataset: {}, value: "", returnValue: "", open: false, disabled: false, kids: [],
     classList: { toggle() {}, add() {} }, setAttribute() {}, append: (...k) => e.kids.push(...k), replaceChildren: (...k) => { e.kids = k; },
-    reset() {},
- showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
+    reset() {}, get children() { return e.kids; }, remove() { e.parent.kids.splice(e.parent.kids.indexOf(e), 1); },
+    insertBefore(n, at) { n.parent = e; e.kids.splice(at ? e.kids.indexOf(at) : e.kids.length, 0, n); }, showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
     close(value) { if (!e.open) return; e.open = false; if (value !== undefined) e.returnValue = value; (listeners.close || []).splice(0).forEach((f) => f()); },
   };
   return e;
@@ -143,6 +143,18 @@ test("connecting shows the changes first, and does nothing without a yes", async
   await wait();
   assert.equal(p.sent("setup").length, 1);
   assert.match(words(p.page["problem-fix"]), /\/hooks/);
+});
+
+test("new entries appear above the one being read, which stays in place", async () => {
+  const entry = (id) => ({ id, ts: 1, who: "You", icon: "you", text: `message ${id}`, saved: `message ${id} in full`, cut: false });
+  let recent = [entry(2), entry(1)];
+  const p = await panel((n) => (n === "status" ? status("/A", { recent }) : { targets: [] }));
+  const reading = p.page.recent.kids[0];
+  assert.match(words(reading), /Youmessage 2message 2 in full|You.*message 2/);
+  recent = [entry(3), entry(2)];
+  await p.ticks(1);
+  assert.deepEqual(p.page.recent.kids.map((k) => k.dataset.id), ["3", "2"]);
+  assert.equal(p.page.recent.kids[1], reading, "the same element, so it keeps focus and stays open");
 });
 
 test("an account is added, then signed in to", async () => {

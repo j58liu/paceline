@@ -44,7 +44,7 @@ paceline init             # starts recording this project and imports its earlie
 
 If you use Codex, do one more thing: open it, type `/hooks`, and trust Paceline's two hooks. Codex skips new hooks until you do.
 
-Then work as usual. Only projects you turn on are recorded.
+Then work as usual. Only projects you turn on are recorded. To see what is being saved, look at **Recorded just now** in the side bar or window, or run `paceline status`.
 
 ## Switch agents
 

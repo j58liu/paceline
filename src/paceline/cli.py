@@ -33,7 +33,11 @@ def show_status(s: dict) -> None:
         print(f"Not recording  {s['root']}\nRun `paceline init` to start recording this project.")
         return
     print(f"{'Paused' if s['paused'] else 'Recording'}  {s['root']}")
-    print(f"Last saved {ago(s['saved'])}: {count(s['events'], 'event')} from {count(s['sessions'], 'session')}")
+    c = s["counts"]
+    print(f"Last saved {ago(s['saved'])}. So far: {count(c['messages'], 'message')} from you, {c['replies']:,} {'reply' if c['replies'] == 1 else 'replies'} "
+          f"and {count(c['actions'], 'action')} in {count(c['conversations'], 'conversation')}")
+    for e in s["recent"][:5]:
+        print(f"  {ago(e['ts'])}  {e['who']}: {e['text'][:90]}{'…' if len(e['text']) > 90 else ''}")
     for limit in s["limits"]:
         until = f" until {time.strftime('%H:%M', time.localtime(limit['resets_at']))}" if limit["resets_at"] else ""
         print(f"Limit reached: {ADAPTERS[limit['harness']].TITLE}{until}")

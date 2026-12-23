@@ -108,7 +108,33 @@ function draw() {
   text("pause", s.paused ? "Record again" : "Pause recording");
   $("pause").dataset.icon = s.paused ? "record" : "pause";
   text("folder", s.root);
-  text("counts", `${plural(s.events, "event")} from ${plural(s.sessions, "session")}`);
+  const c = s.counts;
+  text("recent-title", s.paused ? "Recorded before you paused" : "Recorded just now");
+  text("counts", s.recent.length ? `${plural(c.messages, "message")} from you, ${c.replies.toLocaleString()} ${c.replies === 1 ? "reply" : "replies"} and ${plural(c.actions, "action")} in ${plural(c.conversations, "conversation")} so far.` : "Nothing yet. It appears here as you work with your agent.");
+  drawRecent(s.recent);
+}
+
+/** New entries are added above the others. Those already there stay put, so one being read keeps its place, focus and open state. */
+function drawRecent(items) {
+  const list = $("recent"), ids = new Set(items.map((i) => String(i.id)));
+  show("recent", items.length > 0);
+  for (const li of [...list.children]) if (!ids.has(li.dataset.id)) li.remove();
+  const have = new Map([...list.children].map((li) => [li.dataset.id, li]));
+  items.forEach((item, n) => {
+    const li = have.get(String(item.id)) || recentItem(item);
+    if (list.children[n] !== li) list.insertBefore(li, list.children[n] || null);
+    const when = ago(item.ts).replace("saved ", "");
+    if (li.when.textContent !== when) li.when.textContent = when;
+  });
+}
+function recentItem(item) {
+  const when = make("span", { className: "soft" });
+  const li = make("li", {}, make("details", {},
+    make("summary", {}, make("span", { className: "who", icon: item.icon, textContent: item.who }), when, make("span", { className: "what", textContent: item.text })),
+    make("pre", { textContent: item.saved + (item.cut ? "\n…" : "") })));
+  li.dataset.id = String(item.id);
+  li.when = when;
+  return li;
 }
 
 function drawLists(state) {

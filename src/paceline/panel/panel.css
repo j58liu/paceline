@@ -57,6 +57,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 #targets li { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 #targets li .go { flex: 1 1 7rem; }
 #targets li p { flex-basis: 100%; margin: 0; color: var(--soft); }
+.soft { color: var(--soft); }
+#recent { max-height: 20rem; overflow: auto; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 4px; }
+#recent li + li { border-top: 1px solid var(--line); }
+#recent summary { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 6px 10px; }
+#recent summary:hover { background: var(--field); }
+#recent .who { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+#recent .what { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#recent pre { margin: 0 10px 10px; max-height: 14rem; }
 #targets-note:empty, #targets-from:empty { display: none; }
 dl { margin: 0; }
 dt, label { color: var(--soft); }
@@ -68,7 +76,9 @@ button { min-height: 32px; padding: 5px 14px; border: 1px solid var(--edge); bor
 button.main { border-color: transparent; background: var(--main); color: var(--main-fg); font-weight: 600; }
 /* Icons are drawn by the page itself, because its content policy allows no images. Every button also has words. */
 button[data-icon] { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-button[data-icon]::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; clip-path: var(--icon); forced-color-adjust: none; }
+button[data-icon]::before, .who::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; clip-path: var(--icon); forced-color-adjust: none; }
+[data-icon="you"] { --icon: path("M8 1.5a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM2 14.5c0-3 2.6-5 6-5s6 2 6 5z"); }
+[data-icon="edit"] { --icon: path("M11.3 1.5 14.5 4.7 5.7 13.5 1.5 14.5 2.5 10.3z"); }
 [data-icon="claude"] { --icon: path("M7.05 1.20 8.95 1.20 8.95 14.80 7.05 14.80zM13.41 3.78 14.36 5.42 2.59 12.22 1.64 10.58zM14.36 10.58 13.41 12.22 1.64 5.42 2.59 3.78z"); }
 [data-icon="codex"] { --icon: path("M2 3.5 3.2 2.3 8.9 8l-5.7 5.7L2 12.5 6.5 8zM8.5 12H14v1.7H8.5z"); }
 [data-icon="antigravity"] { --icon: path("M8 1.5 13.5 8H10v6.5H6V8H2.5z"); }
