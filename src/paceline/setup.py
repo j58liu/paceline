@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import issues
 from .adapters import ADAPTERS, executable, run
-from .core import Problem
+from .core import Problem, name_of
 from .store import Store
 
 HOOK_FILES = {"claude": "settings.json", "codex": "hooks.json", "antigravity": "config/hooks.json"}
@@ -153,6 +153,20 @@ def profiles_to_set_up(store: Store) -> tuple[list, list[str]]:
         elif os.path.isdir(profile["folder"]) or profile["label"] == "default":
             found.append(profile)
     return found, missing
+
+
+def unconnected(store: Store) -> list[str]:
+    """Agents without Paceline's hooks. Only reads files, so it is quick enough for every refresh."""
+    out = []
+    for profile in profiles_to_set_up(store)[0]:
+        try:
+            data = _read(Path(profile["folder"]) / HOOK_FILES[profile["harness"]])
+            connected = without_hooks(profile["harness"], data) != data
+        except (Problem, OSError):
+            connected = False  # connecting explains what is wrong with the file
+        if not connected:
+            out.append(name_of(profile))
+    return out
 
 
 def changes(store: Store) -> list[dict]:

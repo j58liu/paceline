@@ -22,6 +22,12 @@
     <button id="problem-close" type="button">Close</button>
   </section>
 
+  <section id="connect" aria-labelledby="connect-title" hidden>
+    <h2 id="connect-title">Connect your agents</h2>
+    <p id="connect-text"></p>
+    <button id="connect-go" type="button">Connect…</button>
+  </section>
+
   <section id="off" hidden>
     <p>Paceline isn't recording this project.</p>
     <p>Once it is, you can move your work to another coding agent without explaining it again. Everything stays on this computer.</p>
@@ -40,6 +46,7 @@
       <p id="targets-from"></p>
       <ul id="targets"></ul>
       <p id="targets-note"></p>
+      <button id="add" type="button">Add another account…</button>
     </section>
 
     <section aria-labelledby="context-title">
@@ -57,6 +64,8 @@
         <summary>More</summary>
         <p id="folder"></p>
         <p id="counts"></p>
+        <ul id="accounts" aria-label="Added accounts"></ul>
+        <button id="disconnect" type="button">Disconnect from your agents…</button>
         <button id="remove" type="button">Delete this project's data…</button>
       </details>
     </section>
@@ -90,6 +99,22 @@
     <div class="row">
       <button id="confirm-yes" value="yes"></button>
       <button value="cancel" autofocus>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="account" aria-labelledby="account-title">
+  <form id="account-form" method="dialog">
+    <h2 id="account-title">Add another account</h2>
+    <p>Paceline makes a separate folder for it, so your accounts never mix. Then the agent's own sign-in opens.</p>
+    <label for="account-agent">Agent</label>
+    <select id="account-agent"><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
+    <label for="account-name">Short name, such as work</label>
+    <input id="account-name" required maxlength="30" pattern="[A-Za-z0-9_\-]+" title="Letters, numbers, - and _ only" autocomplete="off" spellcheck="false">
+    <p class="notice">Your browser may already be signed in to your other account. Check which one it shows before you continue.</p>
+    <div class="row">
+      <button value="add" class="main">Add and sign in</button>
+      <button value="cancel" formnovalidate>Cancel</button>
     </div>
   </form>
 </dialog>

@@ -689,8 +689,8 @@ class Profiles(Case):
         shown = io.StringIO()
         with mock.patch("builtins.input", side_effect=["a", "claude", "second", "y", "q"]), contextlib.redirect_stdout(shown), \
              mock.patch("os.getcwd", return_value=str(self.root)), mock.patch.object(cli.sys, "stdin", mock.Mock(isatty=lambda: True)), \
-             mock.patch("paceline.adapters.executable", return_value="/bin/claude"), mock.patch.object(claude, "signed_in", return_value=False), \
-             mock.patch.object(cli, "cmd_setup", return_value=({}, lambda: None)) as setup, mock.patch.object(cli.subprocess, "run") as run:
+             mock.patch.object(core, "executable", return_value="/bin/claude"), mock.patch.object(claude, "signed_in", return_value=False), \
+             mock.patch.object(cli, "cmd_setup", return_value=({}, lambda: None)) as setup, mock.patch.object(core.subprocess, "run") as run:
             cli.menu(self.store)
         self.assertEqual(run.call_args.args[0], ["/bin/claude", "auth", "login"])
         self.assertEqual(run.call_args.kwargs["env"]["CLAUDE_CONFIG_DIR"], os.path.realpath(folder))
@@ -864,6 +864,52 @@ class Panel(Case):
         self.codex_file(("event_msg", used))
         now = self.call("status")
         self.assertEqual((now["limited"], now["limits"][0]["harness"]), (True, "codex"))
+
+
+class Buttons(Case):
+    """What the panel offers so that nobody has to type a command."""
+
+    def setUp(self):
+        super().setUp()
+        for target, name, value in ((core, "blocker", ("", "")), (core, "version", "1.0"), (core, "executable", "/bin/agent"),
+                                    (setup, "executable", "/bin/agent"), (setup, "_mcp_present", False), (setup, "_mcp", True)):
+            patch = mock.patch.object(target, name, return_value=value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.call = lambda action, /, **params: actions.call(self.store, action, {"project": str(self.root), **params})
+
+    def test_connecting_and_disconnecting(self):
+        self.assertEqual(self.call("status")["connect"], ["Antigravity", "Claude Code", "Codex"])
+        self.assertTrue(any("add 2 hooks" in c for c in self.call("setup_plan")["changes"]))
+        self.assertFalse((self.home / ".claude/settings.json").exists(), "a plan changes nothing")
+        self.assertEqual(self.call("setup"), {"failed": [], "trust_codex": True})
+        self.assertEqual(self.call("status")["connect"], [])
+        self.call("disconnect")
+        self.assertEqual(len(self.call("status")["connect"]), 3)
+
+    def test_a_broken_settings_file_is_explained_when_connecting(self):
+        (self.home / ".claude").mkdir(exist_ok=True)
+        (self.home / ".claude/settings.json").write_text("{oops")
+        self.assertIn("Claude Code", self.call("status")["connect"])
+        self.assertIn("isn't valid JSON", self.call("setup_plan")["error"])
+
+    def test_adding_and_removing_an_account(self):
+        self.call("setup")
+        self.assertIn("letters", self.call("add_account", agent="claude", name="a b")["error"])
+        self.assertEqual(self.call("add_account", agent="claude", name="work")["id"], "claude:work")
+        now = self.call("status")
+        self.assertEqual((now["connect"], [a["title"] for a in now["accounts"]]), ([], ["Claude Code (work)"]))
+        self.call("remove_account", id="claude:work")
+        self.assertEqual(self.call("status")["accounts"], [])
+        self.assertTrue((self.home / ".claude-work").is_dir(), "the folder and its sign-in are the person's")
+
+    def test_an_agent_that_only_needs_a_sign_in_says_so(self):
+        self.claude_file(("user", "go"))
+        self.call("enable")
+        with mock.patch.object(core, "blocker", return_value=("Codex isn't signed in.", "Run it.")):
+            self.assertTrue(all(t["sign_in"] for t in self.call("targets")["targets"]))
+            with mock.patch.object(core, "executable", return_value=None):
+                self.assertFalse(any(t["sign_in"] for t in self.call("targets")["targets"]))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """The panel in its own window, for people who don't use VS Code. It opens no network port."""
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -20,7 +21,7 @@ class Api:
     def call(self, name, params):
         params = {**params, "project": params.get("project") or self._folder}
         if name == "open":
-            return open_terminal(int(params["switch"]), params["root"])
+            return open_terminal(["login", str(params["login"])], self._folder) if params.get("login") else open_terminal(["open", str(int(params["switch"]))], params["root"])
         if name == "choose":
             import webview
 
@@ -33,15 +34,15 @@ class Api:
             store.close()
 
 
-def open_terminal(switch: int, root: str) -> dict:
-    """Start the prepared session in the system's terminal."""
-    run = [*command(), "open", str(switch)]
+def open_terminal(arguments: list[str], root: str) -> dict:
+    """Run one of Paceline's own commands, such as opening a prepared session, in the system's terminal."""
+    run = [*command(), *arguments]
     try:
         if sys.platform == "darwin":
             # Opening a .command file needs no permission to control Terminal, unlike a script would.
             folder = home() / "packets"
             folder.mkdir(mode=0o700, exist_ok=True)
-            script = folder / f"open-{switch}"
+            script = folder / re.sub(r"[^\w-]", "-", "-".join(arguments))
             shutil.rmtree(script, ignore_errors=True)
             script.mkdir(mode=0o700)
             file = script / "Continue.command"
@@ -58,7 +59,7 @@ def open_terminal(switch: int, root: str) -> dict:
         return {"opened": True}
     except (OSError, subprocess.SubprocessError) as e:
         issues.log("window", "Could not open a terminal", error=str(e))
-        return {"error": "Your session is ready, but no terminal could be opened.", "fix": f"Open a terminal and run: {shlex.join(run)}", "confirm": False}
+        return {"error": "No terminal could be opened.", "fix": f"Open a terminal and run: {shlex.join(run)}", "confirm": False}
 
 
 def show(folder: str) -> None:

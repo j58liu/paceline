@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import shlex
-import subprocess
 import sys
 import time
 
@@ -169,18 +168,23 @@ def cmd_profile(store, args):
 
 def connect_account(store, r: dict) -> None:
     """The rest of adding an account: sign in with the agent's own command, then set up."""
-    from .adapters import ADAPTERS, environment, executable
+    from .adapters import ADAPTERS
 
     adapter = ADAPTERS[r["id"].partition(":")[0]]
     print(f"Added {r['title']}, using {r['folder']}.")
-    exe = executable(adapter)
-    if exe and adapter.signed_in(r["folder"]) is False:
+    if adapter.signed_in(r["folder"]) is False:
         print("\nNext, sign in to this account. Your browser may already be signed in to another one, so check which account it shows.")
         if ask(f"Run `{adapter.LOGIN}` for it now?"):
-            subprocess.run([exe, *adapter.LOGIN.split()[1:]], env=environment(adapter, r["folder"]))
+            core.sign_in(store, r["id"])
     print()
     cmd_setup(store, parser().parse_args(["setup"]))[1]()
     print(f"\nTo move work to it: paceline switch {r['id']}\nTo start it yourself: {adapter.ENV}={shlex.quote(r['folder'])} {adapter.COMMAND}")
+
+
+def cmd_login(store, args):
+    code = core.sign_in(store, args.agent)
+    print("\nDone. You can close this and go back to Paceline." if code == 0 else "\nThe sign-in didn't finish. You can try again from Paceline.")
+    sys.exit(code)
 
 
 def cmd_open(store, args):
@@ -381,6 +385,9 @@ def parser() -> argparse.ArgumentParser:
     add("app", cmd_app, "open the Paceline window")
     sub.add_parser("call", parents=[common]).set_defaults(run=cmd_call)  # internal: used by the editor extension
     sub.add_parser("targets", parents=[common]).set_defaults(run=cmd_targets)  # internal
+    c = sub.add_parser("login", parents=[common])  # internal: the panel's Sign in button
+    c.add_argument("agent")
+    c.set_defaults(run=cmd_login)
     c = sub.add_parser("open", parents=[common])  # internal
     c.add_argument("number", type=int)
     c.set_defaults(run=cmd_open)

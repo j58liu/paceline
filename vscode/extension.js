@@ -39,13 +39,18 @@ function call(name, params = {}) {
   });
 }
 
-function openTerminal({ switch: number, root, title }) {
+function terminal(name, cwd, args) {
   const exe = program();
   const quoted = process.platform === "win32" ? `& "${exe}"` : `'${exe.replace(/'/g, "'\\''")}'`;
-  const terminal = vscode.window.createTerminal({ name: title, cwd: root });
-  terminal.show();
-  terminal.sendText(`${quoted} open ${Number(number)}`);
+  const t = vscode.window.createTerminal({ name, cwd });
+  t.show();
+  t.sendText(`${quoted} ${args}`);
   return { opened: true };
+}
+
+function open(p) {
+  if (p.login) return /^[a-z]+(:[\w-]{1,30})?$/.test(p.login) ? terminal("Sign in", folder() || os.homedir(), `login ${p.login}`) : { error: "That account name isn't valid.", fix: "" };
+  return terminal(p.title, p.root, `open ${Number(p.switch)}`);
 }
 
 // --- panel
@@ -57,7 +62,7 @@ const provider = {
     v.webview.options = { enableScripts: true, localResourceRoots: [] };
     v.webview.onDidReceiveMessage(async ({ id, name, params }) => {
       if (name === "retry") return load(v);
-      const result = name === "open" ? openTerminal(params) : await call(name, params);
+      const result = name === "open" ? open(params) : await call(name, params);
       v.webview.postMessage({ reply: id, result });
       if (["enable", "pause", "remove"].includes(name)) poll();
     });

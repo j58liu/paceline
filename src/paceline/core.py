@@ -194,6 +194,16 @@ def remove_profile(store: Store, target: str) -> dict:
     return {"title": name_of(profile), "folder": profile["folder"]}
 
 
+def sign_in(store: Store, target: str) -> int:
+    """Run the agent's own sign-in for one account. Paceline never sees the credentials."""
+    profile = profile_for(store, target)
+    adapter = ADAPTERS[profile["harness"]]
+    exe = executable(adapter)
+    if not exe:
+        raise Problem(*blocker(profile))
+    return subprocess.run([exe, *adapter.LOGIN.split()[1:]], env=environment(adapter, profile["folder"])).returncode
+
+
 # --- switching
 
 def profile_for(store: Store, target: str):
@@ -231,8 +241,9 @@ def targets(store: Store, project) -> list[dict]:
         blocked = list(pool.map(blocker, profiles))
     out = []
     for p, (problem, fix) in zip(profiles, blocked):
+        installed = executable(ADAPTERS[p["harness"]])
         out.append({"id": p["harness"] if p["label"] == "default" else f"{p['harness']}:{p['label']}", "title": name_of(p),
-                    "ready": not problem, "problem": problem, "fix": fix, "limited": p["id"] in limited})
+                    "ready": not problem, "problem": problem, "fix": fix, "sign_in": bool(problem and installed), "limited": p["id"] in limited})
     return sorted(out, key=lambda t: (not t["ready"], t["limited"]))
 
 

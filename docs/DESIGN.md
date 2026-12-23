@@ -136,6 +136,8 @@ If someone signs out and into another account in the same folder, Paceline can't
 
 The person has just been interrupted, so the main path is two steps: see the alert, choose where to continue.
 
+Nothing in the side bar needs a typed command once Paceline is installed. Connecting, signing in, adding an account and switching are all buttons. The page can only ask for a named action, and Paceline works out the settings changes itself, so the page can't send its own.
+
 There is one panel, written once in plain HTML, CSS and JavaScript. VS Code hosts it in the side bar, and `paceline app` hosts it in a window. The terminal menu uses plain numbered choices, so it works over SSH and with screen readers. All of them call the same functions in `core.py`.
 
 | Principle | What it means here |

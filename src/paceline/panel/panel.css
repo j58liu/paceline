@@ -64,7 +64,7 @@ dt, label { color: var(--soft); }
 dd { margin: 0 0 8px; }
 #lists details { margin-bottom: 4px; }
 #lists li li { margin: 0 0 4px 1.2em; list-style: disc; }
-button, select, textarea { font: inherit; }
+button, select, textarea, input { font: inherit; }
 button { min-height: 32px; padding: 5px 14px; border: 1px solid var(--edge); border-radius: 4px; background: var(--plain); color: var(--plain-fg); cursor: pointer; }
 button.main { border-color: transparent; background: var(--main); color: var(--main-fg); font-weight: 600; }
 button:hover { filter: brightness(1.08); }
@@ -72,8 +72,12 @@ button:disabled { opacity: .6; cursor: default; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 summary { cursor: pointer; padding: 5px 0; }
 details p { color: var(--soft); }
-select, textarea { width: 100%; background: var(--field); color: var(--field-fg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+select, textarea, input { width: 100%; background: var(--field); color: var(--field-fg); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
 textarea { resize: vertical; margin-bottom: 8px; }
+#account select, #account input { margin-bottom: 12px; min-height: 32px; }
+#confirm-text { white-space: pre-line; }
+#accounts li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+details > button { margin: 0 8px 8px 0; }
 progress { appearance: none; width: 100%; height: 8px; border: 1px solid var(--edge); border-radius: 4px; background: var(--field); overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--field); }
 progress::-webkit-progress-value { background: var(--main); }

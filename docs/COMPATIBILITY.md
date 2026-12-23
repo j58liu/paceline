@@ -23,6 +23,7 @@ Tested on 22 December 2026 with macOS 27.0.1, Claude Code 2.1.355, Codex 0.154.0
 | --- | --- |
 | Terminal menu | Works |
 | VS Code: panel, status bar, limit notification | Works. The agent itself was replaced by a stand-in |
+| VS Code: sign-in and add account buttons | Partly tested: up to the agent's own sign-in |
 | `paceline app` window | Works |
 | Desktop notification on macOS | Partly tested: macOS accepted it, but nobody confirmed seeing it |
 | Python 3.11, 3.12, 3.13 and 3.14 | Automated tests pass on all four |

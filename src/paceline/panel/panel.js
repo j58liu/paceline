@@ -79,6 +79,9 @@ function draw() {
   show("off", !s.enabled);
   show("on", s.enabled);
   show("choose", !editor);
+  show("connect", s.connect.length > 0);
+  text("connect-text", `Not connected yet: ${s.connect.join(", ")}. Once connected, they save the goal and decisions as you work, and recording starts by itself.`);
+  drawAccounts(s.accounts);
   const known = s.enabled || !s.projects.length ? s.projects : [s.root, ...s.projects];
   show("projects-row", !editor && known.length > 1);
   if ($("projects").dataset.key !== known.join("\n")) {
@@ -113,12 +116,32 @@ function drawLists(state) {
       make("ul", {}, ...state[k].map((x) => make("li", { textContent: x })))))));
 }
 
+function drawAccounts(accounts) {
+  const key = JSON.stringify(accounts);
+  if ($("accounts").dataset.key === key) return;
+  $("accounts").dataset.key = key;
+  $("accounts").replaceChildren(...accounts.map((a) => {
+    const button = make("button", { type: "button", textContent: "Remove…" });
+    button.setAttribute("aria-label", `Remove ${a.title}`);
+    button.onclick = async () => {
+      if (await ask(`Remove ${a.title}?`, `Paceline stops using this account. Its folder, ${a.folder}, and its sign-in stay as they are.`, "Remove"))
+        act(button, () => call("remove_account", { id: a.id }));
+    };
+    return make("li", {}, make("span", { textContent: a.title }), button);
+  }));
+}
+
 function drawTargets() {
   const key = JSON.stringify([targets, status.source]);
   if (key === targetsKey) return;
   targetsKey = key;
   let first = true;
   $("targets").replaceChildren(...targets.map((t) => {
+    if (!t.ready && t.sign_in) {
+      const button = make("button", { type: "button", textContent: "Sign in…", onclick: () => signIn(t.id, t.title) });
+      button.setAttribute("aria-label", `Sign in to ${t.title}`);
+      return make("li", {}, make("p", { textContent: t.problem }), button);
+    }
     if (!t.ready) return make("li", {}, make("p", {}, ...withCode(`${t.problem} ${t.fix}`)));
     const go = make("button", { type: "button", className: first ? "main" : "", textContent: t.title, onclick: () => start(t.id, t.title) });
     const look = make("button", { type: "button", textContent: "Preview", onclick: () => preview(t.id) });
@@ -184,6 +207,12 @@ async function start(target, title, extra = {}) {
   }
 }
 
+async function signIn(id, title) {
+  const opened = await send("open", { login: id, title });
+  if (opened?.error) return problem(opened);
+  problem({ error: `Signing in to ${title}`, fix: "Finish in the terminal and browser that opened, then come back here." }, true);
+}
+
 async function preview(target) {
   const root = status.root;
   try {
@@ -222,6 +251,25 @@ async function act(button, work, words = button.textContent) {
   await refresh(true);
 }
 
+$("connect-go").onclick = () => act($("connect-go"), async () => {
+  const { changes } = await call("setup_plan");
+  if (!(await ask("Connect your agents?", ["Paceline will make these changes. It backs up existing files first, and you can undo this under More.", ...changes.map((c) => `• ${c.replaceAll("`", "")}`)].join("\n"), "Connect"))) return;
+  const { failed, trust_codex } = await call("setup");
+  if (failed.length) problem({ error: "Some changes didn't work.", fix: `${failed.join(". ")}. Try again, or run \`paceline issues\` for the details.` });
+  else problem({ error: "Your agents are connected.", fix: `Restart any that are open.${trust_codex ? " Codex also asks for your approval: type `/hooks` in Codex and trust Paceline's two hooks. Recording works either way." : ""}` }, true);
+}, "Checking…");
+$("disconnect").onclick = async () => {
+  if (await ask("Disconnect from your agents?", "This takes Paceline out of your agents' settings. What it recorded is kept, and you can connect again at any time.", "Disconnect"))
+    act($("disconnect"), () => call("disconnect"), "Disconnecting…");
+};
+$("add").onclick = () => { $("account-form").reset(); $("account").returnValue = ""; $("account").showModal(); };
+$("account").addEventListener("close", () => {
+  if ($("account").returnValue !== "add") return;
+  act($("add"), async () => {
+    const made = await call("add_account", { agent: $("account-agent").value, name: $("account-name").value.trim() });
+    await signIn(made.id, made.title);
+  }, "Adding…");
+});
 $("problem-close").onclick = () => show("problem", false);
 $("busy-cancel").onclick = () => { busy = null; $("busy").close(); say("Cancelled. Nothing was opened."); };
 $("busy").addEventListener("cancel", () => { busy = null; say("Cancelled. Nothing was opened."); });

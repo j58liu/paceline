@@ -4,7 +4,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import core, issues, watch
+from . import core, issues, setup, watch
 from .store import Store
 
 
@@ -32,6 +32,8 @@ def _status(store, params):
     result = core.status(store, params.get("project"))
     if params.get("editor") and result["limited"] and not result["paused"]:
         watch.mark_announced(store, result["limits"][0])  # the extension shows a notification for this reply
+    result["connect"] = setup.unconnected(store)
+    result["accounts"] = [p for p in core.list_profiles(store) if ":" in p["id"]]
     result["name"] = os.path.basename(result["root"]) or result["root"]
     return result
 
@@ -43,6 +45,21 @@ def _switch(store, params):
     return {**core.prepare(store, project, params["target"], confirmed=bool(params.get("confirmed"))), "root": project["root"]}
 
 
+def _setup(store, params):
+    """Makes the changes it finds itself, never ones sent by the page."""
+    planned = setup.changes(store)
+    failed = [c["text"] for c in planned if not setup.apply(store, c)]
+    return {"failed": failed, "trust_codex": any(c["harness"] == "codex" and c["kind"] == "hooks" for c in planned)}
+
+
+def _add_account(store, params):
+    r = core.add_profile(store, params["agent"], params["name"])
+    for change in setup.changes(store):
+        if change["folder"] == r["folder"]:
+            setup.apply(store, change)
+    return r
+
+
 ACTIONS = {
     "status": _status,
     "targets": lambda store, p: {"targets": core.targets(store, _project(store, p))},
@@ -51,6 +68,11 @@ ACTIONS = {
     "enable": lambda store, p: core.enable(store, p.get("project")),
     "pause": lambda store, p: core.pause(store, _project(store, p), bool(p.get("on"))),
     "remove": lambda store, p: core.forget(store, _project(store, p)),
+    "setup_plan": lambda store, p: {"changes": [c["text"] for c in setup.changes(store)]},
+    "setup": _setup,
+    "disconnect": lambda store, p: {"done": setup.uninstall(store)},
+    "add_account": _add_account,
+    "remove_account": lambda store, p: core.remove_profile(store, p["id"]),
     "panel": lambda store, p: {"html": html()},
 }
 

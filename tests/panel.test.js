@@ -4,7 +4,7 @@ const test = require("node:test"), assert = require("node:assert"), fs = require
 const root = path.join(__dirname, "..");
 const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 const EMPTY = { goal: "", next_step: "", plan: [], decisions: [], ruled_out: [], open_problems: [] };
-const status = (folder, more = {}) => ({ enabled: true, paused: false, limited: false, limits: [], root: folder, name: folder, projects: ["/A", "/B"], source: "Claude Code", state: EMPTY, saved: 1, events: 1, sessions: 1, ...more });
+const status = (folder, more = {}) => ({ enabled: true, paused: false, limited: false, limits: [], root: folder, name: folder, projects: ["/A", "/B"], source: "Claude Code", state: EMPTY, saved: 1, events: 1, sessions: 1, connect: [], accounts: [], ...more });
 const target = (ready) => ({ targets: [{ id: "codex", title: "Codex", ready, problem: "Codex isn't signed in.", fix: "Run `codex login`.", limited: false }] });
 
 function element() {
@@ -12,7 +12,7 @@ function element() {
   const e = {
     textContent: "", hidden: false, dataset: {}, value: "", returnValue: "", open: false, disabled: false, kids: [],
     classList: { toggle() {}, add() {} }, setAttribute() {}, append: (...k) => e.kids.push(...k), replaceChildren: (...k) => { e.kids = k; },
-    showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
+    reset() {}, showModal() { e.open = true; }, addEventListener: (name, f) => (listeners[name] ??= []).push(f),
     close(value) { if (!e.open) return; e.open = false; if (value !== undefined) e.returnValue = value; (listeners.close || []).splice(0).forEach((f) => f()); },
   };
   return e;
@@ -30,7 +30,7 @@ async function panel(answer) {
   vm.runInContext(fs.readFileSync(path.join(root, "src/paceline/panel/panel.js"), "utf8"), context);
   await wait();
   const ticks = async (n) => { for (let i = 0; i < n; i++) { timers.filter((t) => t[1] === 4000).forEach((t) => t[0]()); await wait(1); } };
-  return { page, ticks, sent: (name) => calls.filter((c) => c[0] === name).map((c) => c[1]) };
+  return { page, get: (id) => (page[id] ??= element()), ticks, sent: (name) => calls.filter((c) => c[0] === name).map((c) => c[1]) };
 }
 
 test("the panel keeps refreshing after a switch", async () => {
@@ -125,4 +125,32 @@ test("the extension reports a limit once, for the right project, and only while 
     Module._load = load;
     global.setInterval = every;
   }
+});
+
+test("connecting shows the changes first, and does nothing without a yes", async () => {
+  const p = await panel((n) => (n === "status" ? status("/A", { connect: ["Codex"] }) : n === "setup_plan" ? { changes: ["Codex: add 2 hooks"] } : n === "setup" ? { failed: [], trust_codex: true } : { targets: [] }));
+  assert.equal(p.page.connect.hidden, false);
+  p.page["connect-go"].onclick();
+  await wait();
+  assert.match(p.page["confirm-text"].textContent, /• Codex: add 2 hooks/);
+  p.page.confirm.close("cancel");
+  await wait();
+  assert.equal(p.sent("setup").length, 0);
+  p.page["connect-go"].onclick();
+  await wait();
+  p.page.confirm.close("yes");
+  await wait();
+  assert.equal(p.sent("setup").length, 1);
+  assert.match(words(p.page["problem-fix"]), /\/hooks/);
+});
+
+test("an account is added, then signed in to", async () => {
+  const p = await panel((n) => (n === "status" ? status("/A") : n === "add_account" ? { id: "claude:work", title: "Claude Code (work)" } : { targets: [] }));
+  p.page.add.onclick();
+  p.get("account-agent").value = "claude";
+  p.get("account-name").value = " work ";
+  p.page.account.close("add");
+  await wait();
+  assert.deepEqual(p.sent("add_account").map((a) => [a.agent, a.name]), [["claude", "work"]]);
+  assert.deepEqual(p.sent("open").map((a) => a.login), ["claude:work"]);
 });

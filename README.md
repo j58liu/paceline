@@ -72,7 +72,7 @@ If a prepared session can't be created or opened, Paceline starts a fresh one wi
 
 ## More than one account
 
-Give each extra account a name. In the `paceline` menu choose **Add another account**, or run:
+Give each extra account a name. Choose **Add another account** in the side bar or the `paceline` menu, or run:
 
 ```sh
 paceline profile add claude work
