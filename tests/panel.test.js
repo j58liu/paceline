@@ -61,9 +61,11 @@ test("an agent that was fixed becomes available", async () => {
   let ready = false;
   const p = await panel((n) => (n === "status" ? status("/A") : target(ready)));
   assert.match(words(p.page.targets.kids[0]), /isn't signed in/);
+  assert.deepEqual([p.page["targets-from"].textContent, p.page["targets-note"].textContent], ["You're in Claude Code now.", ""], "no preview to explain yet");
   ready = true;
   await p.ticks(9);
   assert.equal(words(p.page.targets.kids[0]), "CodexPreview", "two buttons, no problem");
+  assert.match(p.page["targets-note"].textContent, /carries the short version/);
   const before = p.sent("targets").length;
   await p.ticks(20);
   assert.equal(p.sent("targets").length, before, "no more checks once everything is ready");
@@ -86,10 +88,40 @@ test("nothing else is asked for during a long import", async () => {
 test("a passing connection problem doesn't stay on screen", async () => {
   let broken = true;
   const p = await panel((n) => (n === "status" ? (broken ? { error: "No answer", fix: "" } : status("/A")) : { targets: [] }));
-  assert.equal(p.page.problem.hidden, false);
+  assert.deepEqual([p.page.problem.hidden, p.page.problem.dataset.kind], [false, ""]);
   broken = false;
   await p.ticks(1);
   assert.equal(p.page.problem.hidden, true);
+});
+
+test("agents are checked again when the first check failed", async () => {
+  let broken = true;
+  const p = await panel((n) => (n === "status" ? status("/A") : broken ? { error: "No answer", fix: "" } : target(true)));
+  assert.equal(p.page.problem.hidden, false);
+  broken = false;
+  await p.ticks(8);
+  assert.equal(p.page.problem.hidden, true);
+  assert.equal(words(p.page.targets.kids[0]), "CodexPreview");
+});
+
+test("a paused project says so at the top, with a way to record again", async () => {
+  let paused = true;
+  const p = await panel((n, a) => { if (n === "pause") paused = a.on; return n === "status" ? status("/A", { paused }) : { targets: [] }; });
+  assert.equal(p.page.paused.hidden, false);
+  p.page.resume.onclick();
+  await wait();
+  assert.deepEqual(p.sent("pause").map((a) => [a.project, a.on]), [["/A", false]]);
+  assert.equal(p.page.paused.hidden, true);
+  p.page.pause.onclick();
+  await wait();
+  assert.deepEqual([p.sent("pause").at(-1).on, p.page.paused.hidden], [true, false]);
+});
+
+test("a switch that opened with a warning isn't shown as all clear", async () => {
+  const p = await panel((n) => (n === "status" ? status("/A", { paused: true }) : n === "targets" ? target(true) : n === "switch" ? { switch: 1, root: "/A", title: "Codex", warnings: ["Recording is paused, so work since 22:03 wasn't carried over."] } : {}));
+  p.page.targets.kids[0].kids[0].onclick();
+  await wait();
+  assert.deepEqual([p.page.problem.dataset.kind, /wasn't carried over/.test(words(p.page["problem-fix"]))], ["warn", true]);
 });
 
 test("the extension reports a limit once, for the right project, and only while someone is looking", async () => {
@@ -174,6 +206,7 @@ test("a switch that opened in a tab can be opened in a terminal instead", async 
   p.page.targets.kids[0].kids[0].onclick();
   await wait();
   assert.match(p.page["problem-text"].textContent, /open in a new tab/);
+  assert.equal(p.page.problem.dataset.kind, "done", "what worked isn't shown as a problem");
   assert.match(words(p.page["problem-fix"]), /^Codex has it all\.$/);
   p.page["problem-more"].onclick();
   await wait();

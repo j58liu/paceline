@@ -49,12 +49,12 @@ function ago(ts) {
   return "saved just now";
 }
 function say(message) { $("live").textContent = message; }
-/** Something to tell the person. As a note it isn't an error. more is an extra button: [label, what it does]. */
-function problem(e, note = false, more = null) {
+/** Something to tell the person. kind is "" for a problem, "done" for something that worked, "warn" if it worked with a catch and "note" for the rest. more is an extra button: [label, what it does]. */
+function problem(e, kind = "", more = null) {
   lostTouch = false;
   show("problem-more", !!more);
   if (more) { text("problem-more", more[0]); $("problem-more").onclick = () => { show("problem", false); more[1](); }; }
-  $("problem").classList.toggle("note", note);
+  $("problem").dataset.kind = kind;
   text("problem-text", e.error || "Paceline didn't respond.");
   $("problem-fix").replaceChildren(...withCode(e.fix || "Try again in a moment."));
   show("problem", true);
@@ -95,6 +95,7 @@ function draw() {
   $("projects").value = s.root;
   if (!s.enabled) return;
 
+  show("paused", s.paused);
   show("limit", atLimit);
   if (atLimit) {
     const limit = s.limits[0], names = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
@@ -104,6 +105,8 @@ function draw() {
   }
   text("goal", s.state.goal || "Not saved yet");
   text("next", s.state.next_step || "Not saved yet");
+  $("goal").classList.toggle("soft", !s.state.goal);
+  $("next").classList.toggle("soft", !s.state.next_step);
   drawLists(s.state);
   text("pause", s.paused ? "Record again" : "Pause recording");
   $("pause").dataset.icon = s.paused ? "record" : "pause";
@@ -182,8 +185,9 @@ function drawTargets() {
     return make("li", {}, go, look, ...(t.limited ? [make("p", { textContent: "At its usage limit" })] : []));
   }));
   const carries = { smallest: "the smallest version", everything: "everything that fits" }[status.size] || "the short version";
-  text("targets-from", status.source ? `You're in ${status.source} now. A switch carries ${carries} of your context. Preview shows it and lets you change that.` : "");
-  text("targets-note", !status.source ? "Nothing to carry over yet. Work with your agent as usual, then come back." : targets.length ? "" : "No other agent is available.");
+  text("targets-from", status.source ? `You're in ${status.source} now.` : "");
+  text("targets-note", !status.source ? "Nothing to carry over yet. Work with your agent as usual, then come back." : !targets.length ? "No other agent is available."
+    : targets.some((t) => t.ready) ? `A switch carries ${carries} of your context. Preview shows it and lets you change that.` : "");
 }
 
 // --- actions. Each one names the project it was started for, because the one on screen can change while a question is open.
@@ -199,7 +203,8 @@ async function refresh(full = false) {
     if (lostTouch) { lostTouch = false; show("problem", false); }
     const changed = !before || before.root !== status.root || before.source !== status.source || before.limited !== status.limited || before.limits.length !== status.limits.length;
     // Someone may be signing in to an agent right now, as the panel told them to. Checking runs a command, so not every time.
-    const fixing = targets.some((t) => !t.ready) && ++ticks % 8 === 0;
+    // The same goes for a first check that failed: without it the list would stay empty.
+    const fixing = (!targetsKey || targets.some((t) => !t.ready)) && ++ticks % 8 === 0;
     if (status.enabled && (full || changed || fixing)) await loadTargets();
   } catch (e) {
     answered = Math.max(answered, mine);
@@ -241,13 +246,13 @@ async function openMade(made, terminal = false) {
   if (opened?.error) throw opened;
   await call("opened", { switch: made.switch, project: made.root }); // the new session has nothing recorded yet, so this is how the panel knows
   const again = opened?.tab && ["Open in a terminal instead", () => openMade(made, true).catch(problem)];
-  problem({ error: `${made.title} is open in ${opened?.tab ? "a new tab" : "a terminal"}.`, fix: [made.note, ...made.warnings].filter(Boolean).join(" ") }, true, again);
+  problem({ error: `${made.title} is open in ${opened?.tab ? "a new tab" : "a terminal"}.`, fix: [made.note, ...made.warnings].filter(Boolean).join(" ") }, made.warnings.length ? "warn" : "done", again);
 }
 
 async function signIn(id, title) {
   const opened = await send("open", { login: id, title });
   if (opened?.error) return problem(opened);
-  problem({ error: `Signing in to ${title}`, fix: "Finish in the terminal and browser that opened, then come back here." }, true);
+  problem({ error: `Signing in to ${title}`, fix: "Finish in the terminal and browser that opened, then come back here." }, "note");
 }
 
 async function preview(target) {
@@ -307,7 +312,7 @@ $("connect-go").onclick = () => act($("connect-go"), async () => {
   if (!(await ask("Connect your agents?", ["Paceline will make these changes. It backs up existing files first, and you can undo this under More.", ...changes.map((c) => `• ${c.replaceAll("`", "")}`)].join("\n"), "Connect"))) return;
   const { failed, trust_codex } = await call("setup");
   if (failed.length) problem({ error: "Some changes didn't work.", fix: `${failed.join(". ")}. Try again, or run \`paceline issues\` for the details.` });
-  else problem({ error: "Your agents are connected.", fix: `Restart any that are open.${trust_codex ? " Codex also asks for your approval: type `/hooks` in Codex and trust Paceline's two hooks. Recording works either way." : ""}` }, true);
+  else problem({ error: "Your agents are connected.", fix: `Restart any that are open.${trust_codex ? " Codex also asks for your approval: type `/hooks` in Codex and trust Paceline's two hooks. Recording works either way." : ""}` }, "done");
 }, "Checking…");
 $("disconnect").onclick = async () => {
   if (await ask("Disconnect from your agents?", "This takes Paceline out of your agents' settings. What it recorded is kept, and you can connect again at any time.", "Disconnect"))
@@ -332,7 +337,7 @@ $("enable").onclick = () => act($("enable"), async () => {
 }, "Importing earlier sessions…");
 $("choose").onclick = async () => { const folder = await send("choose", {}); if (folder) { project = folder; refresh(true); } };
 $("projects").onchange = () => { project = $("projects").value; refresh(true); };
-$("pause").onclick = () => { const { root, paused } = status; act($("pause"), () => call("pause", { project: root, on: !paused })); };
+for (const id of ["pause", "resume"]) $(id).onclick = () => { const { root, paused } = status; act($(id), () => call("pause", { project: root, on: !paused })); };
 $("remove").onclick = async () => {
   const { root } = status;
   if (await ask("Delete this project's data?", `This permanently deletes what Paceline saved for ${root}. Your code and your agents' own sessions are not touched.`, "Delete"))

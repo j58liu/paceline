@@ -39,6 +39,12 @@
   </section>
 
   <div id="on" hidden>
+    <section id="paused" hidden>
+      <strong>Recording is paused</strong>
+      <p>What you do now isn't saved, so a switch would leave it out.</p>
+      <div class="row"><button id="resume" type="button" data-icon="record">Record again</button></div>
+    </section>
+
     <section id="limit" hidden>
       <strong id="limit-title"></strong>
       <p id="limit-text"></p>
@@ -48,15 +54,8 @@
       <h2 id="continue-title">Continue in</h2>
       <p id="targets-from"></p>
       <ul id="targets"></ul>
-      <p id="targets-note"></p>
+      <p id="targets-note" class="soft">Checking which agents you can continue in…</p>
       <button id="add" type="button" data-icon="add">Add another account…</button>
-    </section>
-
-    <section aria-labelledby="recent-title">
-      <h2 id="recent-title">Recorded just now</h2>
-      <p id="counts"></p>
-      <ul id="recent" tabindex="0" aria-labelledby="recent-title"></ul>
-      <p class="soft">Open an entry to see exactly what is saved. Secrets Paceline recognises are removed first.</p>
     </section>
 
     <section aria-labelledby="context-title">
@@ -66,6 +65,13 @@
         <dt>Next step</dt><dd id="next"></dd>
       </dl>
       <ul id="lists"></ul>
+    </section>
+
+    <section aria-labelledby="recent-title">
+      <h2 id="recent-title">Recorded just now</h2>
+      <p id="counts"></p>
+      <ul id="recent" tabindex="0" aria-labelledby="recent-title"></ul>
+      <p class="soft">Open an entry to see exactly what is saved. Secrets Paceline recognises are removed first.</p>
     </section>
 
     <section>

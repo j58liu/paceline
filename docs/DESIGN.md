@@ -158,7 +158,7 @@ There is one panel, written once in plain HTML, CSS and JavaScript. VS Code host
 
 | Principle | What it means here |
 | --- | --- |
-| Show what is going on | Recording, paused, off or limit reached, always in words and never by color alone |
+| Show what is going on | Recording, paused, off or limit reached, always in words and never by color alone. A paused project says what that costs and offers **Record again** at the top. A notice that something worked has a check and its own color, so it doesn't read as a problem, unless it worked with a warning |
 | Prevent errors | Agents that aren't installed or signed in show the one step that fixes it, before a switch |
 | Keep the person in control | Nothing switches by itself. Preview, cancel, pause and delete are always there |
 | Make the safe choice the default | Confirmations start on Cancel |

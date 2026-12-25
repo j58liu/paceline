@@ -14,6 +14,7 @@
   --focus: var(--vscode-focusBorder, #0b57d0);
   --warn: var(--vscode-editorWarning-foreground, #9a6700);
   --bad: var(--vscode-errorForeground, #b3261e);
+  --good: var(--vscode-testing-iconPassed, #1a7f37);
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -31,6 +32,7 @@
     --focus: var(--vscode-focusBorder, #a8c7fa);
     --warn: var(--vscode-editorWarning-foreground, #f2c14e);
     --bad: var(--vscode-errorForeground, #f2b8b5);
+    --good: var(--vscode-testing-iconPassed, #52be91);
   }
 }
 * { box-sizing: border-box; }
@@ -45,14 +47,18 @@ section { margin-top: 20px; }
 #state { color: var(--soft); }
 /* Each state has its own shape as well as its own words. */
 #state::before { content: "○"; display: inline-block; width: 1.3em; }
-#state[data-state="recording"]::before { content: "●"; }
+#state[data-state="recording"]::before { content: "●"; color: var(--good); }
 #state[data-state="paused"]::before { content: "❙❙"; letter-spacing: -.1em; }
 #state[data-state="limit"]::before { content: "▲"; color: var(--warn); }
 #saved:not(:empty)::before { content: " · "; }
-#limit, #problem, .notice { border: 1px solid var(--line); border-inline-start: 4px solid var(--warn); border-radius: 4px; padding: 10px 12px; }
+#limit, #paused, #problem, .notice { border: 1px solid var(--line); border-inline-start: 4px solid var(--warn); border-radius: 4px; padding: 10px 12px; }
 #problem { border-inline-start-color: var(--bad); }
-#problem.note { border-inline-start-color: var(--warn); }
-#limit p, #problem p { margin: 4px 0 0; }
+/* What worked must not look like a warning. It gets a check as well as a color. */
+#problem[data-kind="warn"] { border-inline-start-color: var(--warn); }
+#problem[data-kind="note"] { border-inline-start-color: var(--soft); }
+#problem[data-kind="done"] { border-inline-start-color: var(--good); }
+#problem[data-kind="done"] #problem-text::before { content: "✓ "; color: var(--good); }
+#limit p, #paused p, #problem p { margin: 4px 0 0; }
 ul { list-style: none; margin: 0; padding: 0; }
 #targets li { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 #targets li .go { flex: 1 1 7rem; }
